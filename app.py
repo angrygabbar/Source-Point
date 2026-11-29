@@ -7,6 +7,7 @@ from dotenv import load_dotenv
 from flask import Flask, render_template, flash, redirect, request
 from flask_talisman import Talisman
 from whitenoise import WhiteNoise
+from werkzeug.middleware.proxy_fix import ProxyFix
 from extensions import db, bcrypt, login_manager, migrate, cache, limiter, celery
 from models.auth import User, Message
 from models.learning import LearningContent
@@ -73,7 +74,9 @@ def create_app():
         'connect-src': ["'self'", "https://api.dicebear.com", "https://res.cloudinary.com"]
     }
     
-    is_https = app.config.get('ENV') == 'production'
+    # Flask 3 no longer sets app.config["ENV"]. Use the environment variable
+    # that selected ProductionConfig, and trust the single TLS proxy's scheme.
+    is_https = os.environ.get('FLASK_ENV', '').lower() == 'production'
     Talisman(app, content_security_policy=csp, force_https=is_https)
 
     # --- 4. INIT EXTENSIONS ---
@@ -258,6 +261,9 @@ def create_app():
         ist_dt = utc_dt + _timedelta(hours=5, minutes=30)
         return ist_dt.strftime(fmt) + ' IST'
 
+    # Cloudflare terminates HTTPS before forwarding requests to this container.
+    # Let Flask see the external scheme so canonical redirects retain HTTPS.
+    app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
     return app
 
 def register_commands(app):

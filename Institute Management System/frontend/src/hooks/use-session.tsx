@@ -94,7 +94,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   const signOut = useCallback(async () => {
     try {
-      await fetch(`${API_BASE}/auth/logout`, { method: "POST", credentials: "same-origin", headers: { "X-CSRF-Token": cookie("cf_csrf") } });
+      await fetch(`${API_BASE}/auth/logout`, { method: "POST", credentials: "same-origin", headers: { "X-CSRF-Token": cookie("ims_csrf") } });
     } finally {
       setAccessToken(null);
       setAuthed(false);

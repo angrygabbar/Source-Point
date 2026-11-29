@@ -146,7 +146,7 @@ def _proxy(base_url: str | None, upstream_path: str, *, api_request: bool) -> Re
         # Only forward this module's refresh and CSRF cookies to its own API.
         module_cookies = [
             f"{name}={request.cookies[name]}"
-            for name in ("cf_refresh", "cf_csrf")
+            for name in ("ims_refresh", "ims_csrf")
             if request.cookies.get(name)
         ]
         if module_cookies:
@@ -204,7 +204,7 @@ def home(path: str = ""):
     denied = _access_error()
     if denied is not None:
         return denied
-    if not request.cookies.get("cf_csrf"):
+    if not request.cookies.get("ims_refresh") or not request.cookies.get("ims_csrf"):
         return _sso_redirect()
     frontend_url = current_app.config.get("INSTITUTE_FRONTEND_URL")
     return _proxy(frontend_url, f"{_FRONTEND_PREFIX}/", api_request=False)
@@ -215,7 +215,9 @@ def frontend_path(path: str):
     denied = _access_error()
     if denied is not None:
         return denied
-    if path == "login" and request.args.get("local") != "1" and not request.cookies.get("cf_csrf"):
+    if path == "login" and request.args.get("local") != "1" and (
+        not request.cookies.get("ims_refresh") or not request.cookies.get("ims_csrf")
+    ):
         return _sso_redirect()
     frontend_url = current_app.config.get("INSTITUTE_FRONTEND_URL")
     return _proxy(frontend_url, f"{_FRONTEND_PREFIX}/{path}", api_request=False)

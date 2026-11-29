@@ -38,8 +38,8 @@ from app.services import audit, feature_flags
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
 
-REFRESH_COOKIE = "cf_refresh"
-CSRF_COOKIE = "cf_csrf"
+REFRESH_COOKIE = "ims_refresh"
+CSRF_COOKIE = "ims_csrf"
 REUSE_GRACE_SECONDS = 20
 _DUMMY_HASH = hash_password("timing-equaliser-not-a-real-password")
 
@@ -226,20 +226,21 @@ def refresh(
     request: Request,
     response: Response,
     db: Session = Depends(get_db),
-    cf_refresh: str | None = Cookie(default=None),
-    cf_csrf: str | None = Cookie(default=None),
+    ims_refresh: str | None = Cookie(default=None),
+    ims_csrf: str | None = Cookie(default=None),
     x_csrf_token: str | None = Header(default=None),
 ):
-    _check_csrf(cf_csrf, x_csrf_token)
-    if not cf_refresh:
+    _check_csrf(ims_csrf, x_csrf_token)
+    if not ims_refresh:
         raise Unauthorized("No session", code="no_session")
-    rt = db.scalar(select(RefreshToken).where(RefreshToken.token_hash == sha256_hex(cf_refresh)).with_for_update())
+    rt = db.scalar(select(RefreshToken).where(RefreshToken.token_hash == sha256_hex(ims_refresh)).with_for_update())
     now = datetime.now(timezone.utc)
     if rt is None:
         _clear_cookies(response)
         raise Unauthorized("Session not found", code="no_session")
     user = db.get(User, rt.user_id)
     if user is None or not user.is_active:
+        _clear_cookies(response)
         raise Unauthorized("Account is inactive")
     if rt.revoked_at is not None:
         if rt.revoked_reason == "rotated" and (now - rt.revoked_at).total_seconds() < REUSE_GRACE_SECONDS:
@@ -256,6 +257,7 @@ def refresh(
         _clear_cookies(response)
         raise Unauthorized("Session was revoked. Please sign in again.", code="session_revoked")
     if rt.expires_at < now:
+        _clear_cookies(response)
         raise Unauthorized("Session expired", code="session_expired")
     raw, new_rt = _issue_refresh(db, user, request, rt.family_id)
     rt.revoked_at = now
@@ -272,13 +274,13 @@ def refresh(
 def logout(
     response: Response,
     db: Session = Depends(get_db),
-    cf_refresh: str | None = Cookie(default=None),
-    cf_csrf: str | None = Cookie(default=None),
+    ims_refresh: str | None = Cookie(default=None),
+    ims_csrf: str | None = Cookie(default=None),
     x_csrf_token: str | None = Header(default=None),
 ):
-    _check_csrf(cf_csrf, x_csrf_token)
-    if cf_refresh:
-        rt = db.scalar(select(RefreshToken).where(RefreshToken.token_hash == sha256_hex(cf_refresh)))
+    _check_csrf(ims_csrf, x_csrf_token)
+    if ims_refresh:
+        rt = db.scalar(select(RefreshToken).where(RefreshToken.token_hash == sha256_hex(ims_refresh)))
         if rt:
             db.execute(
                 update(RefreshToken)

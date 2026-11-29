@@ -2,7 +2,7 @@
 
 - Base path: `/api/v1` · OpenAPI JSON: `/api/v1/openapi.json` · Swagger UI: `/api/docs` · ReDoc: `/api/redoc`
 - Auth: `Authorization: Bearer <access token>` (15 min). Refresh via `POST /auth/refresh` with the
-  `cf_refresh` httpOnly cookie and header `X-CSRF-Token: <cf_csrf cookie>`.
+  `ims_refresh` httpOnly cookie and header `X-CSRF-Token: <ims_csrf cookie>`.
 - Integration clients may use `X-API-Key: cfk_…` (scopes = permission codes).
 - Optional headers: `X-Branch-Id` (branch selector), `X-Institute-Id` (platform administrators only),
   `Idempotency-Key` (required for `POST /payments`).

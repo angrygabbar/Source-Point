@@ -59,7 +59,7 @@ export async function refreshSession(): Promise<boolean> {
         const res = await fetch(`${API_BASE}/auth/refresh`, {
           method: "POST",
           credentials: "same-origin",
-          headers: { "X-CSRF-Token": cookie("cf_csrf") ?? "" },
+          headers: { "X-CSRF-Token": cookie("ims_csrf") ?? "" },
         });
         if (!res.ok) {
           accessToken = null;

@@ -4,10 +4,10 @@
 
 - Passwords hashed with **Argon2id** (`argon2-cffi`). Minimum length and complexity enforced on set/reset.
 - Access token: JWT (HS256, `SECRET_KEY`), 15 minutes, kept **in memory only** in the browser.
-- Refresh token: random opaque token (stored hashed), httpOnly + SameSite=Strict cookie `cf_refresh`
+- Refresh token: random opaque token (stored hashed), httpOnly + SameSite=Strict cookie `ims_refresh`
   scoped to `/api/v1/auth`, `Secure` in production, **rotated** on every refresh. Reuse of a rotated
   token (outside a 20 s concurrency grace) revokes the whole token family.
-- CSRF: refresh/logout require the double-submit header `X-CSRF-Token` matching the `cf_csrf` cookie.
+- CSRF: refresh/logout require the double-submit header `X-CSRF-Token` matching the `ims_csrf` cookie.
   All other API calls use the bearer header (not cookies) and are therefore not CSRF-exposed.
 - Account lockout after `LOGIN_MAX_FAILURES` failures for `LOGIN_LOCK_MINUTES`; login rate limit
   per IP+email (Redis, in-process fallback) and an nginx rate-limit zone on `/api/v1/auth/`.
