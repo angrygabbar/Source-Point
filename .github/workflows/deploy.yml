@@ -336,7 +336,7 @@ jobs:
             # The production Compose file may not define a Docker healthcheck.
             # In that case, probe the app directly from inside the container.
             if [ "$CONTAINER_STATUS" = "running" ] && [ "$HEALTH_STATUS" = "unconfigured" ]; then
-              APP_STATUS=$(docker exec sourcepoint_app python -c 'import urllib.request; print(urllib.request.urlopen("http://127.0.0.1:5000/health", timeout=3).status)' 2>/dev/null || echo "unavailable")
+              APP_STATUS=$(docker exec sourcepoint_app python -c 'import urllib.request; req=urllib.request.Request("http://127.0.0.1:5000/health", headers={"X-Forwarded-Proto":"https"}); print(urllib.request.urlopen(req, timeout=3).status)' 2>/dev/null || echo "unavailable")
             fi
 
             echo "Container: $CONTAINER_STATUS; Docker health: $HEALTH_STATUS; app health: $APP_STATUS"
