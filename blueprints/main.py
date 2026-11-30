@@ -50,17 +50,56 @@ def home():
 @main_bp.route('/wealth-manager/')
 @login_required
 def wealth_manager():
-    """Serve the integrated Wealth Manager frontend inside SourcePoint."""
+    """Serve the Wealth Manager frontend through SourcePoint's authenticated gateway."""
     build_dir = os.path.join(current_app.root_path, 'static', 'wealth_manager')
+    frontend_url = (current_app.config.get('WEALTH_MANAGER_FRONTEND_URL') or '').rstrip('/')
+    if frontend_url:
+        return _wealth_manager_frontend_response(frontend_url, '')
     return send_from_directory(build_dir, 'index.html')
 
 
 @main_bp.route('/wealth-manager/<path:filename>')
 @login_required
 def wealth_manager_asset(filename):
-    """Serve the built Wealth Manager assets under the authenticated route."""
+    """Serve frontend assets through SourcePoint, with the bundled build as fallback."""
     build_dir = os.path.join(current_app.root_path, 'static', 'wealth_manager')
+    frontend_url = (current_app.config.get('WEALTH_MANAGER_FRONTEND_URL') or '').rstrip('/')
+    if frontend_url:
+        return _wealth_manager_frontend_response(frontend_url, filename)
     return send_from_directory(build_dir, filename)
+
+
+def _wealth_manager_frontend_response(frontend_url, filename):
+    path = f'/{filename}' if filename else '/'
+    target_url = f'{frontend_url}{path}'
+    if request.query_string:
+        target_url = f'{target_url}?{request.query_string.decode("latin-1")}'
+
+    forwarded_headers = {}
+    for header in ('Accept', 'If-Modified-Since', 'If-None-Match', 'Range'):
+        value = request.headers.get(header)
+        if value:
+            forwarded_headers[header] = value
+
+    try:
+        upstream = requests.request(
+            method=request.method,
+            url=target_url,
+            headers=forwarded_headers,
+            timeout=(3, 30),
+            allow_redirects=False,
+        )
+    except requests.RequestException:
+        current_app.logger.exception('Wealth Manager frontend request failed')
+        return Response('Wealth Manager is temporarily unavailable.', status=502, mimetype='text/plain')
+
+    response_headers = {}
+    for header in ('Accept-Ranges', 'Cache-Control', 'Content-Disposition', 'Content-Range',
+                   'Content-Type', 'ETag', 'Expires', 'Last-Modified'):
+        value = upstream.headers.get(header)
+        if value:
+            response_headers[header] = value
+    return Response(upstream.content, status=upstream.status_code, headers=response_headers)
 
 
 def _base64url(data):

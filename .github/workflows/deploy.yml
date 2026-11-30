@@ -279,9 +279,9 @@ jobs:
           docker compose -p sourcepoint-institute -f docker-compose.prod.yml --env-file .env build --build-arg PREBUILT_WHEELS=1 migrate frontend backup
           cd ..
 
-          # Wealth Manager has a separate API container. CoinBack has an API,
-          # frontend, and scanner container; the migration service shares the API image.
-          docker compose build wealth-manager-api coinback-api coinback-frontend coinback-scanner coinback-migrate
+          # Wealth Manager API and frontend are released from their dedicated repository.
+          # CoinBack has an API, frontend, and scanner container; the migration service shares the API image.
+          docker compose build coinback-api coinback-frontend coinback-scanner coinback-migrate
 
       # 4. Database Migrations
       - name: Run Database Migrations
@@ -319,7 +319,7 @@ jobs:
         run: |
           set -euo pipefail
           cd /Users/gaurav/Developer/Source-Point
-          docker compose up -d --no-build web worker scheduler wealth-manager-api coinback-api coinback-frontend coinback-scanner stockai-db stockai
+          docker compose up -d --no-build web worker scheduler coinback-api coinback-frontend coinback-scanner stockai-db stockai
 
           cd "Institute Management System"
           docker compose -p sourcepoint-institute -f docker-compose.prod.yml --env-file .env up -d --no-build
@@ -358,7 +358,7 @@ jobs:
           MODULES_READY=0
           for attempt in {1..60}; do
             MODULES_READY=1
-            for service in wealth-manager-api coinback-api coinback-frontend coinback-scanner stockai-db stockai; do
+            for service in coinback-api coinback-frontend coinback-scanner stockai-db stockai; do
               CONTAINER_ID=$(docker compose ps -q "$service")
               if [ -z "$CONTAINER_ID" ]; then
                 echo "Service $service has no container."
@@ -382,7 +382,7 @@ jobs:
           if [ "$MODULES_READY" != "1" ]; then
             echo "One or more integrated module services did not start successfully."
             docker compose ps
-            docker compose logs --tail 120 wealth-manager-api coinback-api coinback-frontend coinback-scanner stockai-db stockai || true
+            docker compose logs --tail 120 coinback-api coinback-frontend coinback-scanner stockai-db stockai || true
             exit 1
           fi
 

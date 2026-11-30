@@ -11,6 +11,7 @@ services:
       - DATABASE_URL=${DATABASE_URL:-postgresql://dev_user:dev_password@db:5432/sourcepoint_dev_db}
       - RUN_SCHEMA_ENSURE=1
       - WEALTH_MANAGER_API_URL=http://wealth-manager-api:8080/api
+      - WEALTH_MANAGER_FRONTEND_URL=${WEALTH_MANAGER_FRONTEND_URL:-}
       - WEALTH_MANAGER_SSO_SECRET=${WEALTH_MANAGER_SSO_SECRET:-sourcepoint-wealth-manager-local-only-change-me}
       - STOCK_AI_URL=http://stockai:5001
       - STOCK_AI_SSO_SECRET=${STOCK_AI_SSO_SECRET:?Set STOCK_AI_SSO_SECRET in the SourcePoint .env file}
