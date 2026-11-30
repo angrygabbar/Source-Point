@@ -221,68 +221,11 @@ services:
       retries: 5
       start_period: 30s
 
-  stockai-db:
-    image: postgres:18
-    container_name: sourcepoint_stockai_db
-    restart: unless-stopped
-    environment:
-      POSTGRES_DB: ${STOCK_AI_DB_NAME:-stock_market}
-      POSTGRES_USER: ${STOCK_AI_DB_USER:-admin}
-      POSTGRES_PASSWORD: ${STOCK_AI_DB_PASS:?Set STOCK_AI_DB_PASS in the SourcePoint .env file}
-      STOCK_AI_DB_DUMP_FILE: ${STOCK_AI_DB_DUMP_FILE:-}
-    volumes:
-      - stockai_db_data:/var/lib/postgresql
-      - ./stock_ai/db-init/20-restore-dump.sh:/docker-entrypoint-initdb.d/20-restore-dump.sh:ro
-      - type: bind
-        source: ${STOCK_AI_DB_DUMP_DIR:-./stock_ai/db-dump}
-        target: /stockai-dump
-        read_only: true
-        bind:
-          create_host_path: false
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
-      interval: 5s
-      timeout: 5s
-      retries: 30
-      start_period: 120s
-
-  stockai:
-    build:
-      context: ./stock_ai
-      dockerfile: Dockerfile
-    image: sourcepoint-stockai:latest
-    container_name: sourcepoint_stockai
-    restart: unless-stopped
-    environment:
-      DB_HOST: stockai-db
-      DB_PORT: 5432
-      DB_NAME: ${STOCK_AI_DB_NAME:-stock_market}
-      DB_USER: ${STOCK_AI_DB_USER:-admin}
-      DB_PASS: ${STOCK_AI_DB_PASS:?Set STOCK_AI_DB_PASS in the SourcePoint .env file}
-      SECRET_KEY: ${STOCK_AI_SSO_SECRET:?Set STOCK_AI_SSO_SECRET in the SourcePoint .env file}
-      SOURCEPOINT_SSO_SECRET: ${STOCK_AI_SSO_SECRET:?Set STOCK_AI_SSO_SECRET in the SourcePoint .env file}
-      SOURCEPOINT_SSO_REQUIRED: "true"
-      DEBUG_MODE: "false"
-      RESEARCH_REFRESH_LIMIT: ${RESEARCH_REFRESH_LIMIT:-100}
-    volumes:
-      - stockai_model_data:/app/models
-    depends_on:
-      stockai-db:
-        condition: service_healthy
-    healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5001/health', timeout=3)"]
-      interval: 10s
-      timeout: 5s
-      retries: 12
-      start_period: 60s
-
 volumes:
   postgres_data_dev:
   # Dedicated persistent volume for uploaded APK files
   # This survives: container restarts, image rebuilds, code redeployments
   apk_storage:
-  stockai_db_data:
-  stockai_model_data:
 
 networks:
   sourcepoint_modules:
