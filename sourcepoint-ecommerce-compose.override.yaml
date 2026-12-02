@@ -1,0 +1,5 @@
+services:
+  redis:
+    # SourcePoint's Flask stack already publishes host port 6379.
+    ports: !override
+      - "6381:6379"

@@ -54,3 +54,5 @@ stock_ai/.docker-wheelhouse/*
 !stock_ai/.docker-wheelhouse/.gitkeep
 stock_ai/db-dump/*
 !stock_ai/db-dump/.gitkeep
+
+commerce-runtime/

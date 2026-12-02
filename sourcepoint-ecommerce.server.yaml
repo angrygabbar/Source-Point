@@ -1,0 +1,675 @@
+# Server deployment for the SourcePoint commerce platform.
+# The Spring services and backing stores stay private; only Flask-reverse-proxied portals,
+# the API gateway and Keycloak join the existing sourcepoint_modules network.
+name: sourcepoint-commerce
+
+x-backend-build: &backend-build
+  context: ./modules/ecommerce-platform
+  dockerfile: infrastructure/docker/service.Dockerfile
+
+x-backend-base: &backend-base
+  restart: unless-stopped
+  depends_on:
+    commerce-postgres:
+      condition: service_healthy
+    commerce-kafka:
+      condition: service_started
+    commerce-keycloak-runtime:
+      condition: service_started
+  networks:
+    - commerce-internal
+
+x-backend-environment: &backend-environment
+  PORT: "8080"
+  # The server runs many small services against one Postgres instance. Keep each
+  # Hikari pool bounded so a cold start does not exhaust Postgres connections.
+  SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE: "3"
+  SPRING_DATASOURCE_HIKARI_MINIMUM_IDLE: "1"
+  KAFKA_BOOTSTRAP_SERVERS: commerce-kafka:9092
+  OIDC_ISSUER_URI: ${COMMERCE_OIDC_ISSUER:?run scripts/prepare_ecommerce_server_runtime.py first}
+  OIDC_TOKEN_URI: http://commerce-keycloak:8180/commerce-auth/realms/sourcepoint/protocol/openid-connect/token
+  SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWK_SET_URI: http://commerce-keycloak:8180/commerce-auth/realms/sourcepoint/protocol/openid-connect/certs
+  CORS_ALLOWED_ORIGINS: ${COMMERCE_PUBLIC_BASE_URL:?set the SourcePoint public URL}
+  CUSTOMER_PORTAL_URL: ${COMMERCE_PUBLIC_BASE_URL}/commerce/customer
+  PORTAL_BASE_URL: ${COMMERCE_PUBLIC_BASE_URL}/commerce/customer
+  PUBLIC_API_BASE_URL: ${COMMERCE_PUBLIC_BASE_URL}/commerce-api
+  KEYCLOAK_URL: http://commerce-keycloak:8180/commerce-auth
+  KEYCLOAK_REALM: sourcepoint
+  TRACING_SAMPLING: "0.1"
+  IDENTITY_ACCESS_URL: http://commerce-identity-access:8080
+  USER_CUSTOMER_URL: http://commerce-user-customer:8080
+  ORGANISATION_CONFIG_URL: http://commerce-organisation-config:8080
+  SELLER_MANAGEMENT_URL: http://commerce-seller-management:8080
+  CATALOG_URL: http://commerce-catalog:8080
+  PRICING_PROMOTION_URL: http://commerce-pricing-promotion:8080
+  INVENTORY_WAREHOUSE_URL: http://commerce-inventory-warehouse:8080
+  CART_URL: http://commerce-cart:8080
+  ORDER_MANAGEMENT_URL: http://commerce-order-management:8080
+  PAYMENT_ORCHESTRATION_URL: http://commerce-payment-orchestration:8080
+  FINANCIAL_LEDGER_URL: http://commerce-financial-ledger:8080
+  INVOICE_TAX_URL: http://commerce-invoice-tax:8080
+  SHIPPING_FULFILMENT_URL: http://commerce-shipping-fulfilment:8080
+  RETURNS_REFUNDS_URL: http://commerce-returns-refunds:8080
+  REVIEWS_RATINGS_URL: http://commerce-reviews-ratings:8080
+  SEARCH_URL: http://commerce-search:8080
+  LOYALTY_WALLET_URL: http://commerce-loyalty-wallet:8080
+  NOTIFICATION_URL: http://commerce-notification:8080
+  CUSTOMER_SUPPORT_URL: http://commerce-customer-support:8080
+  TRAVEL_BOOKING_URL: http://commerce-travel-booking:8080
+  DOCUMENT_SERVICE_URL: http://commerce-document-service:8080
+  REPORTING_ANALYTICS_URL: http://commerce-reporting-analytics:8080
+  AUDIT_URL: http://commerce-audit:8080
+  LEGACY_HISTORY_URL: http://commerce-legacy-history:8080
+  LEGACY_MIGRATION_URL: http://commerce-legacy-migration:8080
+  CUSTOMERS_URL: http://commerce-user-customer:8080
+  INVENTORY_URL: http://commerce-inventory-warehouse:8080
+  INVOICE_SERVICE_URL: http://commerce-invoice-tax:8080
+  INVOICING_URL: http://commerce-invoice-tax:8080
+  ORDERS_URL: http://commerce-order-management:8080
+  PAYMENTS_URL: http://commerce-payment-orchestration:8080
+  PRICING_URL: http://commerce-pricing-promotion:8080
+  SELLERS_URL: http://commerce-seller-management:8080
+  SHIPPING_URL: http://commerce-shipping-fulfilment:8080
+
+services:
+  commerce-postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: commerce_admin
+      POSTGRES_PASSWORD: ${POSTGRES_ADMIN_PASSWORD:?missing commerce Postgres admin password}
+      POSTGRES_DB: postgres
+      IDENTITY_ACCESS_DB_PASSWORD: ${IDENTITY_ACCESS_DB_PASSWORD:?missing IDENTITY_ACCESS database password}
+      USER_CUSTOMER_DB_PASSWORD: ${USER_CUSTOMER_DB_PASSWORD:?missing USER_CUSTOMER database password}
+      ORGANISATION_CONFIG_DB_PASSWORD: ${ORGANISATION_CONFIG_DB_PASSWORD:?missing ORGANISATION_CONFIG database password}
+      SELLER_MANAGEMENT_DB_PASSWORD: ${SELLER_MANAGEMENT_DB_PASSWORD:?missing SELLER_MANAGEMENT database password}
+      CATALOG_DB_PASSWORD: ${CATALOG_DB_PASSWORD:?missing CATALOG database password}
+      PRICING_PROMOTION_DB_PASSWORD: ${PRICING_PROMOTION_DB_PASSWORD:?missing PRICING_PROMOTION database password}
+      INVENTORY_WAREHOUSE_DB_PASSWORD: ${INVENTORY_WAREHOUSE_DB_PASSWORD:?missing INVENTORY_WAREHOUSE database password}
+      CART_DB_PASSWORD: ${CART_DB_PASSWORD:?missing CART database password}
+      ORDER_MANAGEMENT_DB_PASSWORD: ${ORDER_MANAGEMENT_DB_PASSWORD:?missing ORDER_MANAGEMENT database password}
+      PAYMENT_ORCHESTRATION_DB_PASSWORD: ${PAYMENT_ORCHESTRATION_DB_PASSWORD:?missing PAYMENT_ORCHESTRATION database password}
+      FINANCIAL_LEDGER_DB_PASSWORD: ${FINANCIAL_LEDGER_DB_PASSWORD:?missing FINANCIAL_LEDGER database password}
+      INVOICE_TAX_DB_PASSWORD: ${INVOICE_TAX_DB_PASSWORD:?missing INVOICE_TAX database password}
+      SHIPPING_FULFILMENT_DB_PASSWORD: ${SHIPPING_FULFILMENT_DB_PASSWORD:?missing SHIPPING_FULFILMENT database password}
+      RETURNS_REFUNDS_DB_PASSWORD: ${RETURNS_REFUNDS_DB_PASSWORD:?missing RETURNS_REFUNDS database password}
+      REVIEWS_RATINGS_DB_PASSWORD: ${REVIEWS_RATINGS_DB_PASSWORD:?missing REVIEWS_RATINGS database password}
+      SEARCH_DB_PASSWORD: ${SEARCH_DB_PASSWORD:?missing SEARCH database password}
+      LOYALTY_WALLET_DB_PASSWORD: ${LOYALTY_WALLET_DB_PASSWORD:?missing LOYALTY_WALLET database password}
+      NOTIFICATION_DB_PASSWORD: ${NOTIFICATION_DB_PASSWORD:?missing NOTIFICATION database password}
+      CUSTOMER_SUPPORT_DB_PASSWORD: ${CUSTOMER_SUPPORT_DB_PASSWORD:?missing CUSTOMER_SUPPORT database password}
+      TRAVEL_BOOKING_DB_PASSWORD: ${TRAVEL_BOOKING_DB_PASSWORD:?missing TRAVEL_BOOKING database password}
+      DOCUMENT_SERVICE_DB_PASSWORD: ${DOCUMENT_SERVICE_DB_PASSWORD:?missing DOCUMENT_SERVICE database password}
+      REPORTING_ANALYTICS_DB_PASSWORD: ${REPORTING_ANALYTICS_DB_PASSWORD:?missing REPORTING_ANALYTICS database password}
+      AUDIT_DB_PASSWORD: ${AUDIT_DB_PASSWORD:?missing AUDIT database password}
+      LEGACY_HISTORY_DB_PASSWORD: ${LEGACY_HISTORY_DB_PASSWORD:?missing LEGACY_HISTORY database password}
+      LEGACY_MIGRATION_DB_PASSWORD: ${LEGACY_MIGRATION_DB_PASSWORD:?missing LEGACY_MIGRATION database password}
+      KEYCLOAK_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD:?missing Keycloak database password}
+    entrypoint:
+      - sh
+      - -euc
+      - |
+        cp /commerce-init/10-service-databases.sh /docker-entrypoint-initdb.d/10-service-databases.sh
+        cp /server-init/20-keycloak.sh /docker-entrypoint-initdb.d/20-keycloak.sh
+        chmod 0644 /docker-entrypoint-initdb.d/10-service-databases.sh /docker-entrypoint-initdb.d/20-keycloak.sh
+        exec docker-entrypoint.sh "$$@"
+      - commerce-postgres
+    command: ["postgres"]
+    volumes:
+      - commerce_postgres_data:/var/lib/postgresql/data
+      - ./modules/ecommerce-platform/infrastructure/compose/postgres/init:/commerce-init:ro
+      - ./scripts/ecommerce_keycloak_db_init.sh:/server-init/20-keycloak.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U commerce_admin -d postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+    networks:
+      - commerce-internal
+
+  commerce-kafka:
+    image: apache/kafka:4.1.0
+    restart: unless-stopped
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://commerce-kafka:9092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@commerce-kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+    volumes:
+      - commerce_kafka_data:/tmp/kraft-combined-logs
+    networks:
+      - commerce-internal
+
+  commerce-keycloak-runtime:
+    image: sourcepoint-commerce/keycloak-session:server
+    build:
+      context: modules/ecommerce-platform/infrastructure/keycloak/sourcepoint-session
+    restart: unless-stopped
+    command: ["start", "--import-realm"]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN_USER:?missing Keycloak admin user}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?missing Keycloak admin password}
+      COMMERCE_SSO_SECRET: ${COMMERCE_SSO_SECRET:?run scripts/prepare_ecommerce_server_runtime.py first}
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://commerce-postgres:5432/commerce_keycloak
+      KC_DB_USERNAME: commerce_keycloak
+      KC_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD:?missing Keycloak database password}
+      KC_DB_POOL_INITIAL_SIZE: "1"
+      KC_DB_POOL_MIN_SIZE: "1"
+      KC_DB_POOL_MAX_SIZE: "8"
+      KC_HTTP_ENABLED: "true"
+      KC_HTTP_PORT: "8180"
+      KC_HTTP_RELATIVE_PATH: /commerce-auth
+      KC_PROXY_HEADERS: xforwarded
+      KC_HOSTNAME: ${COMMERCE_KEYCLOAK_PUBLIC_URL:?missing public Keycloak URL}
+      KC_HOSTNAME_STRICT: "true"
+      KC_HEALTH_ENABLED: "true"
+    volumes:
+      - commerce_keycloak_data:/opt/keycloak/data
+      - commerce_keycloak_import:/opt/keycloak/data/import:ro
+    depends_on:
+      commerce-postgres:
+        condition: service_healthy
+    networks:
+      commerce-internal: {}
+      sourcepoint_modules:
+        aliases: [commerce-keycloak]
+
+  commerce-clamav:
+    image: clamav/clamav:1.4.7-debian13-slim
+    restart: unless-stopped
+    networks:
+      - commerce-internal
+
+  commerce-api-gateway:
+    <<: *backend-base
+    image: sourcepoint-commerce/api-gateway:server
+    build:
+      <<: *backend-build
+      args:
+        SERVICE: api-gateway
+    environment:
+      <<: *backend-environment
+      SERVICE_CLIENT_ID: svc-api-gateway
+      SERVICE_CLIENT_SECRET: ${SVC_SECRET_API_GATEWAY:?missing API_GATEWAY service client secret}
+      MANAGEMENT_PORT: "8081"
+      GATEWAY_VALIDATE_JWT: "true"
+    networks:
+      - commerce-internal
+      - sourcepoint_modules
+
+  commerce-identity-access:
+    <<: *backend-base
+    image: sourcepoint-commerce/identity-access:server
+    build:
+      <<: *backend-build
+      args:
+        SERVICE: identity-access
+    environment:
+      <<: *backend-environment
+      SERVICE_CLIENT_ID: svc-identity-access
+      SERVICE_CLIENT_SECRET: ${SVC_SECRET_IDENTITY_ACCESS:?missing IDENTITY_ACCESS service client secret}
+      DB_URL: jdbc:postgresql://commerce-postgres:5432/identity_access
+      DB_USERNAME: identity_access
+      DB_PASSWORD: ${IDENTITY_ACCESS_DB_PASSWORD:?missing IDENTITY_ACCESS database password}
+      KEYCLOAK_ADMIN_CLIENT_ID: svc-identity-access
+      KEYCLOAK_ADMIN_CLIENT_SECRET: ${SVC_SECRET_IDENTITY_ACCESS:?missing identity-access service secret}
+
+  commerce-user-customer:
+    <<: *backend-base
+    image: sourcepoint-commerce/user-customer:server
+    build:
+      <<: *backend-build
+      args:
+        SERVICE: user-customer
+    environment:
+      <<: *backend-environment
+      SERVICE_CLIENT_ID: svc-user-customer
+      SERVICE_CLIENT_SECRET: ${SVC_SECRET_USER_CUSTOMER:?missing USER_CUSTOMER service client secret}
+      DB_URL: jdbc:postgresql://commerce-postgres:5432/user_customer
+      DB_USERNAME: user_customer
+      DB_PASSWORD: ${USER_CUSTOMER_DB_PASSWORD:?missing USER_CUSTOMER database password}
+      CUSTOMER_OTP_PEPPER: ${CUSTOMER_OTP_PEPPER:?missing OTP pepper}
+
+  commerce-organisation-config:
+    <<: *backend-base
+    image: sourcepoint-commerce/organisation-config:server
+    build:
+      <<: *backend-build
+      args:
+        SERVICE: organisation-config
+    environment:
+      <<: *backend-environment
+      SERVICE_CLIENT_ID: svc-organisation-config
+      SERVICE_CLIENT_SECRET: ${SVC_SECRET_ORGANISATION_CONFIG:?missing ORGANISATION_CONFIG service client secret}
+      DB_URL: jdbc:postgresql://commerce-postgres:5432/organisation_config
+      DB_USERNAME: organisation_config
+      DB_PASSWORD: ${ORGANISATION_CONFIG_DB_PASSWORD:?missing ORGANISATION_CONFIG database password}
+
+  commerce-seller-management:
+    <<: *backend-base
+    image: sourcepoint-commerce/seller-management:server
+    build:
+      <<: *backend-build
+      args:
+        SERVICE: seller-management
+    environment:
+      <<: *backend-environment
+      SERVICE_CLIENT_ID: svc-seller-management
+      SERVICE_CLIENT_SECRET: ${SVC_SECRET_SELLER_MANAGEMENT:?missing SELLER_MANAGEMENT service client secret}
+      DB_URL: jdbc:postgresql://commerce-postgres:5432/seller_management
+      DB_USERNAME: seller_management
+      DB_PASSWORD: ${SELLER_MANAGEMENT_DB_PASSWORD:?missing SELLER_MANAGEMENT database password}
+      PLATFORM_CRYPTO_KEYS_K1: ${PLATFORM_CRYPTO_KEYS_K1:?missing field encryption key}
+      PLATFORM_CRYPTO_ACTIVEKEYID: k1
+
+  commerce-catalog:
+    <<: *backend-base
+    image: sourcepoint-commerce/catalog:server
+    build:
+      <<: *backend-build
+      args:
+        SERVICE: catalog
+    environment:
+      <<: *backend-environment
+      SERVICE_CLIENT_ID: svc-catalog
+      SERVICE_CLIENT_SECRET: ${SVC_SECRET_CATALOG:?missing CATALOG service client secret}
+      DB_URL: jdbc:postgresql://commerce-postgres:5432/catalog
+      DB_USERNAME: catalog
+      DB_PASSWORD: ${CATALOG_DB_PASSWORD:?missing CATALOG database password}
+
+  commerce-pricing-promotion:
+    <<: *backend-base
+    image: sourcepoint-commerce/pricing-promotion:server
+    build:
+      <<: *backend-build
+      args:
+        SERVICE: pricing-promotion
+    environment:
+      <<: *backend-environment
+      SERVICE_CLIENT_ID: svc-pricing-promotion
+      SERVICE_CLIENT_SECRET: ${SVC_SECRET_PRICING_PROMOTION:?missing PRICING_PROMOTION service client secret}
+      DB_URL: jdbc:postgresql://commerce-postgres:5432/pricing_promotion
+      DB_USERNAME: pricing_promotion
+      DB_PASSWORD: ${PRICING_PROMOTION_DB_PASSWORD:?missing PRICING_PROMOTION database password}
+
+  commerce-inventory-warehouse:
+    <<: *backend-base
+    image: sourcepoint-commerce/inventory-warehouse:server
+    build:
+      <<: *backend-build
+      args:
+        SERVICE: inventory-warehouse
+    environment:
+      <<: *backend-environment
+      SERVICE_CLIENT_ID: svc-inventory-warehouse
+      SERVICE_CLIENT_SECRET: ${SVC_SECRET_INVENTORY_WAREHOUSE:?missing INVENTORY_WAREHOUSE service client secret}
+      DB_URL: jdbc:postgresql://commerce-postgres:5432/inventory_warehouse
+      DB_USERNAME: inventory_warehouse
+      DB_PASSWORD: ${INVENTORY_WAREHOUSE_DB_PASSWORD:?missing INVENTORY_WAREHOUSE database password}
+
+  commerce-cart:
+    <<: *backend-base
+    image: sourcepoint-commerce/cart:server
+    build:
+      <<: *backend-build
+      args:
+        SERVICE: cart
+    environment:
+      <<: *backend-environment
+      SERVICE_CLIENT_ID: svc-cart
+      SERVICE_CLIENT_SECRET: ${SVC_SECRET_CART:?missing CART service client secret}
+      DB_URL: jdbc:postgresql://commerce-postgres:5432/cart
+      DB_USERNAME: cart
+      DB_PASSWORD: ${CART_DB_PASSWORD:?missing CART database password}
+
+  commerce-order-management:
+    <<: *backend-base
+    image: sourcepoint-commerce/order-management:server
+    build:
+      <<: *backend-build
+      args:
+        SERVICE: order-management
+    environment:
+      <<: *backend-environment
+      SERVICE_CLIENT_ID: svc-order-management
+      SERVICE_CLIENT_SECRET: ${SVC_SECRET_ORDER_MANAGEMENT:?missing ORDER_MANAGEMENT service client secret}
+      DB_URL: jdbc:postgresql://commerce-postgres:5432/order_management
+      DB_USERNAME: order_management
+      DB_PASSWORD: ${ORDER_MANAGEMENT_DB_PASSWORD:?missing ORDER_MANAGEMENT database password}
+
+  commerce-payment-orchestration:
+    <<: *backend-base
+    image: sourcepoint-commerce/payment-orchestration:server
+    build:
+      <<: *backend-build
+      args:
+        SERVICE: payment-orchestration
+    environment:
+      <<: *backend-environment
+      SERVICE_CLIENT_ID: svc-payment-orchestration
+      SERVICE_CLIENT_SECRET: ${SVC_SECRET_PAYMENT_ORCHESTRATION:?missing PAYMENT_ORCHESTRATION service client secret}
+      DB_URL: jdbc:postgresql://commerce-postgres:5432/payment_orchestration
+      DB_USERNAME: payment_orchestration
+      DB_PASSWORD: ${PAYMENT_ORCHESTRATION_DB_PASSWORD:?missing PAYMENT_ORCHESTRATION database password}
+      PAYMENTS_ENVIRONMENT: PRODUCTION
+      PAYMENTS_DEFAULT_PROVIDER: ${PAYMENTS_DEFAULT_PROVIDER:-RAZORPAY}
+      RAZORPAY_KEY_ID: ${RAZORPAY_KEY_ID:-}
+      RAZORPAY_KEY_SECRET: ${RAZORPAY_KEY_SECRET:-}
+      RAZORPAY_WEBHOOK_SECRET: ${RAZORPAY_WEBHOOK_SECRET:-}
+
+  commerce-financial-ledger:
+    <<: *backend-base
+    image: sourcepoint-commerce/financial-ledger:server
+    build:
+      <<: *backend-build
+      args:
+        SERVICE: financial-ledger
+    environment:
+      <<: *backend-environment
+      SERVICE_CLIENT_ID: svc-financial-ledger
+      SERVICE_CLIENT_SECRET: ${SVC_SECRET_FINANCIAL_LEDGER:?missing FINANCIAL_LEDGER service client secret}
+      DB_URL: jdbc:postgresql://commerce-postgres:5432/financial_ledger
+      DB_USERNAME: financial_ledger
+      DB_PASSWORD: ${FINANCIAL_LEDGER_DB_PASSWORD:?missing FINANCIAL_LEDGER database password}
+
+  commerce-invoice-tax:
+    <<: *backend-base
+    image: sourcepoint-commerce/invoice-tax:server
+    build:
+      <<: *backend-build
+      args:
+        SERVICE: invoice-tax
+    environment:
+      <<: *backend-environment
+      SERVICE_CLIENT_ID: svc-invoice-tax
+      SERVICE_CLIENT_SECRET: ${SVC_SECRET_INVOICE_TAX:?missing INVOICE_TAX service client secret}
+      DB_URL: jdbc:postgresql://commerce-postgres:5432/invoice_tax
+      DB_USERNAME: invoice_tax
+      DB_PASSWORD: ${INVOICE_TAX_DB_PASSWORD:?missing INVOICE_TAX database password}
+
+  commerce-shipping-fulfilment:
+    <<: *backend-base
+    image: sourcepoint-commerce/shipping-fulfilment:server
+    build:
+      <<: *backend-build
+      args:
+        SERVICE: shipping-fulfilment
+    environment:
+      <<: *backend-environment
+      SERVICE_CLIENT_ID: svc-shipping-fulfilment
+      SERVICE_CLIENT_SECRET: ${SVC_SECRET_SHIPPING_FULFILMENT:?missing SHIPPING_FULFILMENT service client secret}
+      DB_URL: jdbc:postgresql://commerce-postgres:5432/shipping_fulfilment
+      DB_USERNAME: shipping_fulfilment
+      DB_PASSWORD: ${SHIPPING_FULFILMENT_DB_PASSWORD:?missing SHIPPING_FULFILMENT database password}
+
+  commerce-returns-refunds:
+    <<: *backend-base
+    image: sourcepoint-commerce/returns-refunds:server
+    build:
+      <<: *backend-build
+      args:
+        SERVICE: returns-refunds
+    environment:
+      <<: *backend-environment
+      SERVICE_CLIENT_ID: svc-returns-refunds
+      SERVICE_CLIENT_SECRET: ${SVC_SECRET_RETURNS_REFUNDS:?missing RETURNS_REFUNDS service client secret}
+      DB_URL: jdbc:postgresql://commerce-postgres:5432/returns_refunds
+      DB_USERNAME: returns_refunds
+      DB_PASSWORD: ${RETURNS_REFUNDS_DB_PASSWORD:?missing RETURNS_REFUNDS database password}
+
+  commerce-reviews-ratings:
+    <<: *backend-base
+    image: sourcepoint-commerce/reviews-ratings:server
+    build:
+      <<: *backend-build
+      args:
+        SERVICE: reviews-ratings
+    environment:
+      <<: *backend-environment
+      SERVICE_CLIENT_ID: svc-reviews-ratings
+      SERVICE_CLIENT_SECRET: ${SVC_SECRET_REVIEWS_RATINGS:?missing REVIEWS_RATINGS service client secret}
+      DB_URL: jdbc:postgresql://commerce-postgres:5432/reviews_ratings
+      DB_USERNAME: reviews_ratings
+      DB_PASSWORD: ${REVIEWS_RATINGS_DB_PASSWORD:?missing REVIEWS_RATINGS database password}
+
+  commerce-search:
+    <<: *backend-base
+    image: sourcepoint-commerce/search:server
+    build:
+      <<: *backend-build
+      args:
+        SERVICE: search
+    environment:
+      <<: *backend-environment
+      SERVICE_CLIENT_ID: svc-search
+      SERVICE_CLIENT_SECRET: ${SVC_SECRET_SEARCH:?missing SEARCH service client secret}
+      DB_URL: jdbc:postgresql://commerce-postgres:5432/search
+      DB_USERNAME: search
+      DB_PASSWORD: ${SEARCH_DB_PASSWORD:?missing SEARCH database password}
+
+  commerce-loyalty-wallet:
+    <<: *backend-base
+    image: sourcepoint-commerce/loyalty-wallet:server
+    build:
+      <<: *backend-build
+      args:
+        SERVICE: loyalty-wallet
+    environment:
+      <<: *backend-environment
+      SERVICE_CLIENT_ID: svc-loyalty-wallet
+      SERVICE_CLIENT_SECRET: ${SVC_SECRET_LOYALTY_WALLET:?missing LOYALTY_WALLET service client secret}
+      DB_URL: jdbc:postgresql://commerce-postgres:5432/loyalty_wallet
+      DB_USERNAME: loyalty_wallet
+      DB_PASSWORD: ${LOYALTY_WALLET_DB_PASSWORD:?missing LOYALTY_WALLET database password}
+      GIFT_CARD_SECRET: ${GIFT_CARD_SECRET:?missing gift-card secret}
+
+  commerce-notification:
+    <<: *backend-base
+    image: sourcepoint-commerce/notification:server
+    build:
+      <<: *backend-build
+      args:
+        SERVICE: notification
+    environment:
+      <<: *backend-environment
+      SERVICE_CLIENT_ID: svc-notification
+      SERVICE_CLIENT_SECRET: ${SVC_SECRET_NOTIFICATION:?missing NOTIFICATION service client secret}
+      DB_URL: jdbc:postgresql://commerce-postgres:5432/notification
+      DB_USERNAME: notification
+      DB_PASSWORD: ${NOTIFICATION_DB_PASSWORD:?missing NOTIFICATION database password}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_FROM: ${SMTP_FROM:-}
+      SMTP_USERNAME: ${SMTP_USERNAME:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      EMAIL_API_URL: ${EMAIL_API_URL:-}
+      EMAIL_API_KEY: ${EMAIL_API_KEY:-}
+      SMS_API_URL: ${SMS_API_URL:-}
+      SMS_API_KEY: ${SMS_API_KEY:-}
+      WHATSAPP_PHONE_NUMBER_ID: ${WHATSAPP_PHONE_NUMBER_ID:-}
+      WHATSAPP_ACCESS_TOKEN: ${WHATSAPP_ACCESS_TOKEN:-}
+
+  commerce-customer-support:
+    <<: *backend-base
+    image: sourcepoint-commerce/customer-support:server
+    build:
+      <<: *backend-build
+      args:
+        SERVICE: customer-support
+    environment:
+      <<: *backend-environment
+      SERVICE_CLIENT_ID: svc-customer-support
+      SERVICE_CLIENT_SECRET: ${SVC_SECRET_CUSTOMER_SUPPORT:?missing CUSTOMER_SUPPORT service client secret}
+      DB_URL: jdbc:postgresql://commerce-postgres:5432/customer_support
+      DB_USERNAME: customer_support
+      DB_PASSWORD: ${CUSTOMER_SUPPORT_DB_PASSWORD:?missing CUSTOMER_SUPPORT database password}
+
+  commerce-travel-booking:
+    <<: *backend-base
+    image: sourcepoint-commerce/travel-booking:server
+    build:
+      <<: *backend-build
+      args:
+        SERVICE: travel-booking
+    environment:
+      <<: *backend-environment
+      SERVICE_CLIENT_ID: svc-travel-booking
+      SERVICE_CLIENT_SECRET: ${SVC_SECRET_TRAVEL_BOOKING:?missing TRAVEL_BOOKING service client secret}
+      DB_URL: jdbc:postgresql://commerce-postgres:5432/travel_booking
+      DB_USERNAME: travel_booking
+      DB_PASSWORD: ${TRAVEL_BOOKING_DB_PASSWORD:?missing TRAVEL_BOOKING database password}
+      PLATFORM_CRYPTO_KEYS_K1: ${PLATFORM_CRYPTO_KEYS_K1:?missing field encryption key}
+      PLATFORM_CRYPTO_ACTIVEKEYID: k1
+
+  commerce-document-service:
+    <<: *backend-base
+    image: sourcepoint-commerce/document-service:server
+    build:
+      <<: *backend-build
+      args:
+        SERVICE: document-service
+    environment:
+      <<: *backend-environment
+      SERVICE_CLIENT_ID: svc-document-service
+      SERVICE_CLIENT_SECRET: ${SVC_SECRET_DOCUMENT_SERVICE:?missing DOCUMENT_SERVICE service client secret}
+      DB_URL: jdbc:postgresql://commerce-postgres:5432/document_service
+      DB_USERNAME: document_service
+      DB_PASSWORD: ${DOCUMENT_SERVICE_DB_PASSWORD:?missing DOCUMENT_SERVICE database password}
+      DOCUMENTS_STORAGE_PROVIDER: filesystem
+      DOCUMENTS_FS_BASE_DIR: /var/lib/sourcepoint/documents
+      DOCUMENTS_SCAN_REQUIRED: "true"
+      DOCUMENTS_LINK_SIGNING_KEY: ${DOCUMENTS_LINK_SIGNING_KEY:?missing document link signing key}
+      CLAMAV_HOST: commerce-clamav
+      CLAMAV_PORT: "3310"
+    volumes:
+      - commerce_documents:/var/lib/sourcepoint/documents
+    depends_on:
+      commerce-postgres:
+        condition: service_healthy
+      commerce-kafka:
+        condition: service_started
+      commerce-keycloak-runtime:
+        condition: service_started
+      commerce-clamav:
+        condition: service_started
+
+  commerce-reporting-analytics:
+    <<: *backend-base
+    image: sourcepoint-commerce/reporting-analytics:server
+    build:
+      <<: *backend-build
+      args:
+        SERVICE: reporting-analytics
+    environment:
+      <<: *backend-environment
+      SERVICE_CLIENT_ID: svc-reporting-analytics
+      SERVICE_CLIENT_SECRET: ${SVC_SECRET_REPORTING_ANALYTICS:?missing REPORTING_ANALYTICS service client secret}
+      DB_URL: jdbc:postgresql://commerce-postgres:5432/reporting_analytics
+      DB_USERNAME: reporting_analytics
+      DB_PASSWORD: ${REPORTING_ANALYTICS_DB_PASSWORD:?missing REPORTING_ANALYTICS database password}
+
+  commerce-audit:
+    <<: *backend-base
+    image: sourcepoint-commerce/audit:server
+    build:
+      <<: *backend-build
+      args:
+        SERVICE: audit
+    environment:
+      <<: *backend-environment
+      SERVICE_CLIENT_ID: svc-audit
+      SERVICE_CLIENT_SECRET: ${SVC_SECRET_AUDIT:?missing AUDIT service client secret}
+      DB_URL: jdbc:postgresql://commerce-postgres:5432/audit
+      DB_USERNAME: audit
+      DB_PASSWORD: ${AUDIT_DB_PASSWORD:?missing AUDIT database password}
+
+  commerce-legacy-history:
+    <<: *backend-base
+    image: sourcepoint-commerce/legacy-history:server
+    build:
+      <<: *backend-build
+      args:
+        SERVICE: legacy-history
+    environment:
+      <<: *backend-environment
+      SERVICE_CLIENT_ID: svc-legacy-history
+      SERVICE_CLIENT_SECRET: ${SVC_SECRET_LEGACY_HISTORY:?missing LEGACY_HISTORY service client secret}
+      DB_URL: jdbc:postgresql://commerce-postgres:5432/legacy_history
+      DB_USERNAME: legacy_history
+      DB_PASSWORD: ${LEGACY_HISTORY_DB_PASSWORD:?missing LEGACY_HISTORY database password}
+
+  commerce-legacy-migration:
+    <<: *backend-base
+    image: sourcepoint-commerce/legacy-migration:server
+    build:
+      <<: *backend-build
+      args:
+        SERVICE: legacy-migration
+    environment:
+      <<: *backend-environment
+      SERVICE_CLIENT_ID: svc-legacy-migration
+      SERVICE_CLIENT_SECRET: ${SVC_SECRET_LEGACY_MIGRATION:?missing LEGACY_MIGRATION service client secret}
+      DB_URL: jdbc:postgresql://commerce-postgres:5432/legacy_migration
+      DB_USERNAME: legacy_migration
+      DB_PASSWORD: ${LEGACY_MIGRATION_DB_PASSWORD:?missing LEGACY_MIGRATION database password}
+      LEGACY_SOURCE_ENABLED: "false"
+
+  commerce-customer-portal:
+    image: sourcepoint-commerce/customer-portal:server
+    build:
+      context: .
+      dockerfile: sourcepoint-ecommerce-portal.Dockerfile
+      args:
+        APP: customer-portal
+        BASE_HREF: /commerce/customer/
+    restart: unless-stopped
+    networks:
+      - sourcepoint_modules
+
+  commerce-seller-portal:
+    image: sourcepoint-commerce/seller-portal:server
+    build:
+      context: .
+      dockerfile: sourcepoint-ecommerce-portal.Dockerfile
+      args:
+        APP: seller-portal
+        BASE_HREF: /commerce/seller/
+    restart: unless-stopped
+    networks:
+      - sourcepoint_modules
+
+  commerce-ops-portal:
+    image: sourcepoint-commerce/ops-portal:server
+    build:
+      context: .
+      dockerfile: sourcepoint-ecommerce-portal.Dockerfile
+      args:
+        APP: ops-portal
+        BASE_HREF: /commerce/ops/
+    restart: unless-stopped
+    networks:
+      - sourcepoint_modules
+
+volumes:
+  commerce_postgres_data:
+  commerce_kafka_data:
+  commerce_keycloak_data:
+  commerce_keycloak_import:
+    external: true
+    name: sourcepoint-commerce_keycloak_import
+  commerce_documents:
+
+networks:
+  commerce-internal:
+    internal: true
+  sourcepoint_modules:
+    external: true
+    name: sourcepoint_modules

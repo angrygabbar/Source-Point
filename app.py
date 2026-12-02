@@ -148,6 +148,7 @@ def create_app():
     from blueprints.institute_module import institute_module_bp
     from blueprints.coinback_module import coinback_module_bp
     from blueprints.stock_ai_module import stock_ai_module_bp
+    from blueprints.ecommerce_platform_module import ecommerce_platform_module_bp
 
     app.register_blueprint(auth_bp)
     app.register_blueprint(mobile_api_bp)
@@ -175,6 +176,7 @@ def create_app():
     app.register_blueprint(institute_module_bp)
     app.register_blueprint(coinback_module_bp)
     app.register_blueprint(stock_ai_module_bp)
+    app.register_blueprint(ecommerce_platform_module_bp)
 
     # --- 8. CONTEXT PROCESSORS (FIXED) ---
     @app.context_processor

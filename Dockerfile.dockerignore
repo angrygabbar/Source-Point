@@ -24,3 +24,6 @@ static/apks/
 *.apk
 *.aab
 actions-runner/
+
+commerce-runtime/
+modules/ecommerce-platform/

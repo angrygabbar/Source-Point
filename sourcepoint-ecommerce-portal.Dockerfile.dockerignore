@@ -1,0 +1,5 @@
+**
+!modules/
+!modules/ecommerce-platform/
+!modules/ecommerce-platform/frontend/
+!modules/ecommerce-platform/frontend/**
