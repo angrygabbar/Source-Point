@@ -100,3 +100,11 @@ def emi_plans():
     } for plan in plans]})
     response.headers["Cache-Control"] = "private, no-store"
     return response
+
+
+@finance_workspace_bp.route("/finance-data/operations/<operation>", methods=["GET", "POST"])
+@finance_workspace_bp.route("/finance-data/operations/<operation>/<int:record_id>", methods=["GET", "POST"])
+def operations(operation, record_id=None):
+    from blueprints.finance_operations import finance_operation
+
+    return finance_operation(operation, record_id)
