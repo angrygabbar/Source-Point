@@ -25,3 +25,6 @@ jobs:
       - name: Preserve Redis data and stabilize only the core services
         shell: bash
         run: bash scripts/stabilize_sourcepoint.sh
+      - name: Limit Netdata to the server loopback
+        shell: bash
+        run: bash scripts/restrict_netdata.sh

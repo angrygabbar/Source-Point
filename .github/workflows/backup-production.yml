@@ -1,0 +1,29 @@
+name: Back up the SourcePoint production database
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '20 20 * * *'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sourcepoint-core-backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    if: github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, macOS, ARM64]
+    timeout-minutes: 15
+    environment: production
+    env:
+      PATH: /opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Create and verify the encrypted database backup
+        shell: bash
+        run: bash scripts/backup-production.sh
