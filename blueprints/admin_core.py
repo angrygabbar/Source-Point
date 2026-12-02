@@ -164,13 +164,14 @@ def health_check_page():
     import psutil
     import platform
     import socket
-    import requests as http_requests
+    from services.server_health import check_application, check_memory, start_swap_sample
 
     ist_now = datetime.utcnow() + timedelta(hours=5, minutes=30)
     report_time = ist_now.strftime('%d %b %Y, %I:%M %p IST')
     checks = {}
     overall_status = 'HEALTHY'
     alerts = []
+    swap_sample = start_swap_sample()
 
     # 1. SYSTEM INFO
     try:
@@ -215,24 +216,17 @@ def health_check_page():
 
     # 3. MEMORY
     try:
-        mem = psutil.virtual_memory()
-        swap = psutil.swap_memory()
-        mem_status = 'CRITICAL' if mem.percent > 90 else ('WARNING' if mem.percent > 80 else 'OK')
-        if mem_status == 'CRITICAL':
-            overall_status = 'CRITICAL'
-            alerts.append(f"Memory critically high: {mem.percent}%")
-        elif mem_status == 'WARNING':
-            if overall_status == 'HEALTHY': overall_status = 'WARNING'
-            alerts.append(f"Memory usage high: {mem.percent}%")
-        checks['memory'] = {
-            'status': mem_status, 'total_gb': f"{mem.total / (1024**3):.1f}",
-            'used_gb': f"{mem.used / (1024**3):.1f}", 'available_gb': f"{mem.available / (1024**3):.1f}",
-            'usage_percent': mem.percent,
-            'swap_total_gb': f"{swap.total / (1024**3):.1f}",
-            'swap_used_gb': f"{swap.used / (1024**3):.1f}", 'swap_percent': swap.percent,
-        }
-    except Exception as e:
-        checks['memory'] = {'status': 'ERROR', 'error': str(e)}
+        checks['memory'], alert = check_memory(swap_sample)
+        status = checks['memory']['status']
+        if status == 'CRITICAL' or status == 'WARNING' and overall_status == 'HEALTHY':
+            overall_status = status
+        if alert:
+            alerts.append(alert)
+    except (OSError, RuntimeError) as error:
+        checks['memory'] = {'status': 'ERROR', 'error': str(error)}
+        if overall_status == 'HEALTHY':
+            overall_status = 'WARNING'
+        alerts.append(f"Memory check failed: {error}")
 
     # 4. DISK
     try:
@@ -307,26 +301,17 @@ def health_check_page():
 
     # 7. APPLICATION
     try:
-        site_url = os.environ.get('SITE_URL', 'http://web:5000')
-        start = datetime.utcnow()
-        resp = http_requests.get(f"{site_url}/health", timeout=10)
-        app_latency = (datetime.utcnow() - start).total_seconds() * 1000
-        app_status = 'OK'
-        if resp.status_code != 200:
-            app_status = 'CRITICAL'
-            overall_status = 'CRITICAL'
-            alerts.append(f"App /health returned HTTP {resp.status_code}")
-        elif app_latency > 2000:
-            app_status = 'WARNING'
-            if overall_status == 'HEALTHY': overall_status = 'WARNING'
-        checks['application'] = {
-            'status': app_status, 'http_status': resp.status_code,
-            'response_time_ms': f"{app_latency:.0f}",
-        }
-    except Exception as e:
-        checks['application'] = {'status': 'CRITICAL', 'error': str(e)}
-        overall_status = 'CRITICAL'
-        alerts.append(f"App health check failed: {e}")
+        checks['application'], alert = check_application()
+        status = checks['application']['status']
+        if status == 'CRITICAL' or status == 'WARNING' and overall_status == 'HEALTHY':
+            overall_status = status
+        if alert:
+            alerts.append(alert)
+    except (OSError, RuntimeError) as error:
+        checks['application'] = {'status': 'ERROR', 'error': str(error)}
+        if overall_status == 'HEALTHY':
+            overall_status = 'WARNING'
+        alerts.append(f"App health check failed: {error}")
 
     # 8. NETWORK
     try:

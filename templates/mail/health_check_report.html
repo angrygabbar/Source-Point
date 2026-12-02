@@ -109,8 +109,8 @@
                                             <div style="font-size:11px;color:#475569;font-weight:600;margin-top:6px;">{{ data.cores_physical }} cores ({{ data.cores_logical }} logical)</div>
                                             <div style="font-size:10px;color:#64748b;margin-top:2px;">Load: {{ data.load_avg_1m }} / {{ data.load_avg_5m }} / {{ data.load_avg_15m }}</div>
                                             {% elif g.key == 'memory' %}
-                                            <div style="font-size:11px;color:#475569;font-weight:600;margin-top:6px;">{{ data.used_gb }} / {{ data.total_gb }} GB</div>
-                                            <div style="font-size:10px;color:#64748b;margin-top:2px;">{{ data.available_gb }} GB avail · Swap {{ data.swap_percent }}%</div>
+                                            <div style="font-size:11px;color:#475569;font-weight:600;margin-top:6px;">{{ data.used_gb }} / {{ data.total_gb }} GiB</div>
+                                            <div style="font-size:10px;color:#64748b;margin-top:2px;">{{ data.scope }} · {{ data.available_gb }} GiB available · {{ data.swap_free_gb }} GiB swap free</div>
                                             {% elif g.key == 'disk' %}
                                             <div style="font-size:11px;color:#475569;font-weight:600;margin-top:6px;">{{ data.used_gb }} / {{ data.total_gb }} GB</div>
                                             <div style="font-size:10px;color:#64748b;margin-top:2px;">{{ data.free_gb }} GB free</div>

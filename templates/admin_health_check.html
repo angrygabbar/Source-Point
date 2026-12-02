@@ -181,8 +181,11 @@
             <p class="metric-sm">{{ data.cores_physical }} cores ({{ data.cores_logical }} logical)</p>
             <p class="text-[10px] text-gray-600 mt-1">Load: {{ data.load_avg_1m }} / {{ data.load_avg_5m }} / {{ data.load_avg_15m }}</p>
             {% elif g.key == 'memory' %}
-            <p class="metric-sm">{{ data.used_gb }} / {{ data.total_gb }} GB used</p>
-            <p class="text-[10px] text-gray-600 mt-1">{{ data.available_gb }} GB available · Swap {{ data.swap_percent }}%</p>
+            <p class="metric-sm">{{ data.used_gb }} / {{ data.total_gb }} GiB used</p>
+            <p class="text-[10px] text-gray-600 mt-1">{{ data.scope }} · {{ data.available_gb }} GiB available · {{ data.swap_free_gb }} GiB swap free</p>
+            {% if data.swap_out_mib_s is not none %}
+            <p class="text-[10px] text-gray-600 mt-1">Swap out {{ data.swap_out_mib_s }} MiB/s</p>
+            {% endif %}
             {% elif g.key == 'disk' %}
             <p class="metric-sm">{{ data.used_gb }} / {{ data.total_gb }} GB used</p>
             <p class="text-[10px] text-gray-600 mt-1">{{ data.free_gb }} GB free · R: {{ data.read_gb }} GB / W: {{ data.write_gb }} GB</p>
