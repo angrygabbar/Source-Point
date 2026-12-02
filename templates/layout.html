@@ -148,6 +148,14 @@
                         Wealth Manager
                     </a>
 
+                    {% if config.FINANCE_PUBLIC_URL and current_user.is_active and current_user.is_approved %}
+                    <a href="{{ url_for('finance_connect.finance_home') }}"
+                        class="nav-item flex items-center px-4 py-3 text-sm font-medium rounded-xl transition-all duration-200 mb-1 text-gray-400 hover:bg-white/5 hover:text-white">
+                        <i class="fas fa-file-invoice-dollar w-6 text-center mr-2" aria-hidden="true"></i>
+                        SourcePoint Finance
+                    </a>
+                    {% endif %}
+
                     {% if current_user.role in ['admin', 'developer'] %}
                     <a href="{{ url_for('stock_ai_module.home') }}" target="_blank" rel="noopener noreferrer"
                         class="nav-item flex items-center px-4 py-3 text-sm font-medium rounded-xl transition-all duration-200 mb-1 text-gray-400 hover:bg-white/5 hover:text-white">
@@ -180,7 +188,7 @@
                     <a hx-get="{{ url_for('admin_core.projects') }}" hx-target="#main-content" hx-select="#main-content"
                         hx-swap="outerHTML transition:true" hx-push-url="true"
                         class="flex items-center px-4 py-2.5 text-sm font-medium rounded-xl text-gray-400 hover:bg-white/5 hover:text-white transition-all cursor-pointer">
-                        <i class="fas fa-project-diagram w-6 text-center mr-2"></i> Projects
+                        <i class="fas fa-project-diagram w-6 text-center mr-2"></i> {{ 'Legacy projects' if config.FINANCE_PUBLIC_URL else 'Projects' }}
                     </a>
                     <a hx-get="{{ url_for('events.events') }}" hx-target="#main-content" hx-select="#main-content"
                         hx-swap="outerHTML transition:true" hx-push-url="true"
@@ -212,7 +220,7 @@
                     <a hx-get="{{ url_for('admin_core.emi_manager') }}" hx-target="#main-content"
                         hx-select="#main-content" hx-swap="outerHTML transition:true" hx-push-url="true"
                         class="flex items-center px-4 py-2.5 text-sm font-medium rounded-xl text-gray-400 hover:bg-white/5 hover:text-white transition-all cursor-pointer">
-                        <i class="fas fa-coins w-6 text-center mr-2"></i> Finance
+                        <i class="fas fa-coins w-6 text-center mr-2"></i> {{ 'Legacy EMI Manager' if config.FINANCE_PUBLIC_URL else 'Finance' }}
                     </a>
                     <a hx-get="{{ url_for('admin_superscoins.dashboard') }}" hx-target="#main-content"
                         hx-select="#main-content" hx-swap="outerHTML transition:true" hx-push-url="true"

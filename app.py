@@ -77,7 +77,7 @@ def create_app():
     # Flask 3 no longer sets app.config["ENV"]. Use the environment variable
     # that selected ProductionConfig, and trust the single TLS proxy's scheme.
     is_https = os.environ.get('FLASK_ENV', '').lower() == 'production'
-    Talisman(app, content_security_policy=csp, force_https=is_https)
+    talisman = Talisman(app, content_security_policy=csp, force_https=is_https)
 
     # --- 4. INIT EXTENSIONS ---
     db.init_app(app)
@@ -149,6 +149,7 @@ def create_app():
     from blueprints.coinback_module import coinback_module_bp
     from blueprints.stock_ai_module import stock_ai_module_bp
     from blueprints.ecommerce_platform_module import ecommerce_platform_module_bp
+    from blueprints.finance_connect import register_finance
 
     app.register_blueprint(auth_bp)
     app.register_blueprint(mobile_api_bp)
@@ -177,6 +178,7 @@ def create_app():
     app.register_blueprint(coinback_module_bp)
     app.register_blueprint(stock_ai_module_bp)
     app.register_blueprint(ecommerce_platform_module_bp)
+    register_finance(app, talisman)
 
     # --- 8. CONTEXT PROCESSORS (FIXED) ---
     @app.context_processor

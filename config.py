@@ -24,6 +24,8 @@ class Config:
     ECOMMERCE_PUBLIC_BASE_URL = os.environ.get('COMMERCE_PUBLIC_BASE_URL')
     ECOMMERCE_PORTAL_CLIENT_ID = os.environ.get('COMMERCE_PORTAL_CLIENT_ID', 'sourcepoint-portal')
     ECOMMERCE_SSO_SECRET = os.environ.get('COMMERCE_SSO_SECRET')
+    FINANCE_PUBLIC_URL = os.environ.get('FINANCE_PUBLIC_URL', '')
+    FINANCE_SSO_SECRET = os.environ.get('FINANCE_SSO_SECRET', '')
     SQLALCHEMY_TRACK_MODIFICATIONS = False
     PERMANENT_SESSION_LIFETIME = timedelta(minutes=30)
     
