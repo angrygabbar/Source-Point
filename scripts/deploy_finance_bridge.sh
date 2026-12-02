@@ -32,7 +32,7 @@ done
 stage=$(mktemp -d "$RUNNER_TEMP/sourcepoint-finance.XXXXXX")
 mkdir -p "$stage/build/blueprints" "$stage/build/templates"
 cp app.py config.py "$stage/build/"
-cp blueprints/finance_connect.py "$stage/build/blueprints/"
+cp blueprints/finance_connect.py blueprints/finance_workspace.py "$stage/build/blueprints/"
 cp templates/layout.html "$stage/build/templates/"
 cp "$source_env" "$stage/sourcepoint.env"
 
@@ -51,7 +51,7 @@ cleanup() {
   fi
   if (( restored )); then
     rm -f -- "$stage/sourcepoint.env" "$stage/build/app.py" "$stage/build/config.py" "$stage/build/Dockerfile" \
-      "$stage/build/blueprints/finance_connect.py" "$stage/build/templates/layout.html"
+      "$stage/build/blueprints/finance_connect.py" "$stage/build/blueprints/finance_workspace.py" "$stage/build/templates/layout.html"
     rmdir "$stage/build/blueprints" "$stage/build/templates" "$stage/build" "$stage"
   fi
   exit "$result"
@@ -63,9 +63,9 @@ cat > "$stage/build/Dockerfile" <<'DOCKERFILE'
 ARG BASE_IMAGE
 FROM ${BASE_IMAGE}
 COPY app.py config.py /app/
-COPY blueprints/finance_connect.py /app/blueprints/
+COPY blueprints/finance_connect.py blueprints/finance_workspace.py /app/blueprints/
 COPY templates/layout.html /app/templates/
-RUN python -m py_compile /app/app.py /app/config.py /app/blueprints/finance_connect.py
+RUN python -m py_compile /app/app.py /app/config.py /app/blueprints/finance_connect.py /app/blueprints/finance_workspace.py
 DOCKERFILE
 docker build --pull=false --build-arg "BASE_IMAGE=$old_image" --tag "$new_image" "$stage/build"
 

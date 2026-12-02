@@ -37,6 +37,8 @@ def register_finance(app, talisman):
     secret = app.config["FINANCE_SSO_SECRET"]
     app.config["FINANCE_PUBLIC_URL"] = origin if len(secret) >= 32 else ""
     app.register_blueprint(finance_connect_bp)
+    from blueprints.finance_workspace import register_workspaces
+    register_workspaces(app, talisman)
     endpoint = "finance_connect.finance_connect"
     app.view_functions[endpoint] = talisman(
         content_security_policy={
