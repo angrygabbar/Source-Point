@@ -7,7 +7,11 @@ source_env="$root/.env"
 finance_env="$HOME/Developer/SourcePoint_Finance/.env.production"
 finance_url=https://finance.sourcepoint.in
 
-curl --fail --silent --show-error --max-time 15 "$finance_url/auth/login" | grep -Fq 'Continue with SourcePoint'
+finance_host=${finance_url#https://}
+finance_ip=$(dig +time=2 +tries=1 @1.1.1.1 +short "$finance_host" A | awk '/^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/ {print; exit}')
+[[ -n "$finance_ip" ]]
+curl --fail --silent --show-error --max-time 15 --resolve "$finance_host:443:$finance_ip" \
+  "$finance_url/auth/login" | grep -Fq 'Continue with SourcePoint'
 test -r "$source_env" && test -r "$finance_env"
 old_image=$(docker inspect --format '{{.Config.Image}}' sourcepoint_app)
 project=$(docker inspect --format '{{index .Config.Labels "com.docker.compose.project"}}' sourcepoint_app)
