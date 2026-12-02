@@ -4,7 +4,7 @@ services:
     container_name: sourcepoint_app
     restart: always
     ports:
-      - "5000:5000"
+      - "127.0.0.1:5000:5000"
     env_file:
       - .env
     environment:
@@ -60,11 +60,11 @@ services:
       POSTGRES_PASSWORD: dev_password
       POSTGRES_DB: sourcepoint_dev_db
     ports:
-      - "5434:5432"
+      - "127.0.0.1:5434:5432"
     volumes:
       - postgres_data_dev:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U dev_user -d sourcepoint_dev_db"]
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d postgres"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -73,8 +73,8 @@ services:
     image: redis:alpine
     container_name: sourcepoint_redis
     restart: always
-    ports:
-      - "6379:6379"
+    volumes:
+      - sourcepoint_redis_data:/data
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
@@ -85,7 +85,8 @@ services:
   worker:
     build: .
     restart: always
-    command: ["celery", "-A", "app.celery", "worker", "--loglevel=info"]
+    command: ["celery", "-A", "app.celery", "worker", "--loglevel=info", "--concurrency=3"]
+    stop_grace_period: 90s
     env_file:
       - .env
     environment:
@@ -142,6 +143,8 @@ services:
         condition: service_healthy
 
 volumes:
+  sourcepoint_redis_data:
+    name: source-point_redis_data
   postgres_data_dev:
   # Dedicated persistent volume for uploaded APK files
   # This survives: container restarts, image rebuilds, code redeployments

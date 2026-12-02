@@ -1,0 +1,27 @@
+name: Stabilize SourcePoint production
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sourcepoint-finance-bridge
+  cancel-in-progress: false
+
+jobs:
+  stabilize:
+    if: github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, macOS, ARM64]
+    environment: production
+    timeout-minutes: 12
+    env:
+      PATH: /opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Preserve Redis data and stabilize only the core services
+        shell: bash
+        run: bash scripts/stabilize_sourcepoint.sh
