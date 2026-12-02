@@ -43,6 +43,41 @@ PROBES = (
     ("assets", "Public gateway", SOURCE + "/asset-management", (302,)),
     ("assets", "API readiness", "http://127.0.0.1:5010/ready", (200,)),
 )
+INTERNAL_PROBES = (
+    ("commerce", "API readiness", "http://commerce-api-gateway:8081/actuator/health/readiness"),
+    ("stock", "API health", "http://stockai:5001/health"),
+    ("wealth", "API health", "http://wealth-manager-api:8080/api/actuator/health"),
+    ("wealth", "Frontend health", "http://wealth-manager-frontend:8080/health"),
+    ("coinback", "API readiness", "http://coinback-api:8000/ready"),
+    ("institute", "API health", "http://institute-backend:8000/health"),
+    ("institute", "Frontend login", "http://institute-frontend:3000/institute/login"),
+)
+PRIVATE_PROBE_SCRIPT = """
+import json
+import sys
+from concurrent.futures import ThreadPoolExecutor
+from time import monotonic
+from urllib.error import HTTPError, URLError
+from urllib.request import HTTPRedirectHandler, build_opener
+
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, *_args, **_kwargs):
+        return None
+
+def check(url):
+    start = monotonic()
+    try:
+        with build_opener(NoRedirect()).open(url, timeout=4) as response:
+            return response.status, round((monotonic() - start) * 1000, 1)
+    except HTTPError as error:
+        error.close()
+        return error.code, round((monotonic() - start) * 1000, 1)
+    except (URLError, TimeoutError):
+        return 0, None
+
+with ThreadPoolExecutor(max_workers=8) as pool:
+    print(json.dumps(list(pool.map(check, json.loads(sys.argv[1])))))
+"""
 PROJECTS = {
     "sourcepoint-finance": "finance", "sourcepoint-commerce": "commerce",
     "sourcepoint-institute": "institute", "sourcepoint-asset-management": "assets",
@@ -106,12 +141,29 @@ def probes(entry):
         error.close()
     except (URLError, TimeoutError):
         code = 0
+    duration_ms = round((monotonic() - started) * 1000, 1) if code else None
+    return probe_metrics(app, label, code, duration_ms, allowed)
+
+
+def probe_metrics(app, label, code, duration_ms, allowed):
     metrics = []
     labels = {"application": APPLICATIONS[app], "probe": label}
     gauge(metrics, "probe.http_status", code, **labels)
     gauge(metrics, "probe.available", int(code in allowed), **labels)
-    if code:
-        gauge(metrics, "probe.duration_ms", round((monotonic() - started) * 1000, 1), **labels)
+    if duration_ms is not None:
+        gauge(metrics, "probe.duration_ms", duration_ms, **labels)
+    return metrics
+
+
+def internal_probes():
+    try:
+        results = json.loads(command("docker", "exec", "sourcepoint_app", "python", "-c", PRIVATE_PROBE_SCRIPT,
+                                     json.dumps([url for _, _, url in INTERNAL_PROBES])))
+    except (OSError, ValueError, subprocess.SubprocessError):
+        results = [(0, None)] * len(INTERNAL_PROBES)
+    metrics = []
+    for (app, label, _), (code, duration_ms) in zip(INTERNAL_PROBES, results):
+        metrics.extend(probe_metrics(app, label, code, duration_ms, (200,)))
     return metrics
 
 
@@ -223,6 +275,7 @@ def collect(state_dir):
         pass
 
     with ThreadPoolExecutor(max_workers=6) as pool:
+        private_checks = pool.submit(internal_probes)
         checks = pool.map(probes, PROBES)
         try:
             containers = targets()
@@ -241,6 +294,7 @@ def collect(state_dir):
             container_metrics(metrics, containers, stats)
         for batch in checks:
             metrics.extend(batch)
+        metrics.extend(private_checks.result())
     return metrics
 
 
