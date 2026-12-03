@@ -16,15 +16,43 @@ mkdir -p "$root"/{versions,releases,state,logs} "$launch"
 stage=$(mktemp -d "$root/.deploy.XXXXXX")
 changed=0
 
+stop_service() {
+  local label="$1" pid
+  pid=$(launchctl list | awk -v label="$label" '$3 == label && $1 ~ /^[0-9]+$/ {print $1}')
+  launchctl bootout "$domain/$label" 2>/dev/null || true
+  for attempt in {1..15}; do
+    if ! launchctl print "$domain/$label" >/dev/null 2>&1 &&
+        { [[ -z "$pid" ]] || ! kill -0 "$pid" 2>/dev/null; }; then
+      return 0
+    fi
+    sleep 1
+  done
+  echo "The previous $label process did not stop." >&2
+  return 1
+}
+
+start_service() {
+  local label="$1"
+  for attempt in {1..8}; do
+    if launchctl bootstrap "$domain" "$launch/$label.plist"; then
+      return 0
+    fi
+    sleep 2
+  done
+  return 1
+}
+
 cleanup() {
   local status=$?
   trap - EXIT
   if (( status && changed )); then
     for label in "$grafana_label" "$metrics_label"; do
-      launchctl bootout "$domain/$label" 2>/dev/null || true
+      stop_service "$label" || true
+    done
+    for label in "$metrics_label" "$grafana_label"; do
       if [[ -f "$stage/$label.previous" ]]; then
         install -m 600 "$stage/$label.previous" "$launch/$label.plist"
-        launchctl bootstrap "$domain" "$launch/$label.plist" || true
+        start_service "$label" || true
       else
         rm -f "$launch/$label.plist"
       fi
@@ -133,14 +161,14 @@ wait_for() {
 }
 
 plutil -lint "$stage/$metrics_label.plist" "$stage/$grafana_label.plist"
-launchctl bootout "$domain/$grafana_label" 2>/dev/null || true
-launchctl bootout "$domain/$metrics_label" 2>/dev/null || true
 changed=1
+stop_service "$grafana_label"
+stop_service "$metrics_label"
 install -m 600 "$stage/$metrics_label.plist" "$launch/$metrics_label.plist"
-launchctl bootstrap "$domain" "$launch/$metrics_label.plist"
+start_service "$metrics_label"
 wait_for http://127.0.0.1:8428/health
 install -m 600 "$stage/$grafana_label.plist" "$launch/$grafana_label.plist"
-launchctl bootstrap "$domain" "$launch/$grafana_label.plist"
+start_service "$grafana_label"
 wait_for http://127.0.0.1:3300/api/health
 for uid in sourcepoint-fleet sourcepoint-capacity sourcepoint-app; do
   wait_for "http://127.0.0.1:3300/api/dashboards/uid/$uid"
