@@ -87,8 +87,30 @@ def launch():
     }
     plist.write_bytes(plistlib.dumps(payload))
     domain = f"gui/{os.getuid()}"
-    command("/bin/launchctl", "bootout", f"{domain}/{LABEL}", check=False)
-    command("/bin/launchctl", "bootstrap", domain, str(plist))
+    service = f"{domain}/{LABEL}"
+    previous = command("/bin/launchctl", "print", service, check=False)
+    match = re.search(r"^\s*pid = (\d+)\s*$", previous.stdout, re.MULTILINE)
+    command("/bin/launchctl", "bootout", service, check=False)
+    for _ in range(15):
+        running = False
+        if match:
+            try:
+                os.kill(int(match[1]), 0)
+                running = True
+            except ProcessLookupError:
+                pass
+        if not running and command("/bin/launchctl", "print", service, check=False).returncode:
+            break
+        sleep(1)
+    else:
+        raise SystemExit("The previous console process did not stop.")
+    for _ in range(8):
+        result = command("/bin/launchctl", "bootstrap", domain, str(plist), check=False)
+        if result.returncode == 0:
+            break
+        sleep(2)
+    else:
+        raise SystemExit("The console LaunchAgent did not start: " + result.stderr.strip())
     for _ in range(15):
         try:
             with urlopen(BASE + "/healthz", timeout=2) as response:
