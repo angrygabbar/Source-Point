@@ -2,6 +2,11 @@ name: Deploy SourcePoint Grafana
 
 on:
   workflow_dispatch:
+    inputs:
+      enable_mobile:
+        description: Require a Viewer login and enable private Tailscale HTTPS
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -18,6 +23,7 @@ jobs:
     timeout-minutes: 15
     env:
       PATH: /opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
+      SOURCEPOINT_ENABLE_GRAFANA_MOBILE: ${{ inputs.enable_mobile && '1' || '0' }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:

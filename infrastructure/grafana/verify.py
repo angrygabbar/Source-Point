@@ -1,30 +1,30 @@
 """Check the Grafana datasource and the live fleet through Grafana's HTTP API."""
 
-import json
+import argparse
+from pathlib import Path
 from time import sleep
 from urllib.error import URLError
 from urllib.parse import urlencode
-from urllib.request import urlopen
 
+from mobile_access import USERNAME, api
 
-GRAFANA = "http://127.0.0.1:3300"
 DATASOURCE = "/api/datasources/proxy/uid/sourcepoint-metrics/api/v1/query"
 
-
-def load(path):
-    with urlopen(GRAFANA + path, timeout=5) as response:
-        return json.load(response)
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("--viewer-password-file", type=Path)
+args = parser.parse_args()
+auth = (USERNAME, args.viewer_password_file.read_text().strip()) if args.viewer_password_file else None
 
 
 def query(expression):
-    response = load(f"{DATASOURCE}?{urlencode({'query': expression})}")
+    response = api(f"{DATASOURCE}?{urlencode({'query': expression})}", auth=auth)
     if response["status"] != "success":
         raise ValueError("The Grafana datasource rejected the query.")
     return response["data"]["result"]
 
 
 for uid in ("sourcepoint-fleet", "sourcepoint-capacity", "sourcepoint-app"):
-    dashboard = load(f"/api/dashboards/uid/{uid}")["dashboard"]
+    dashboard = api(f"/api/dashboards/uid/{uid}", auth=auth)["dashboard"]
     if dashboard["uid"] != uid or not dashboard["panels"]:
         raise SystemExit(f"Grafana did not provision {uid}.")
     print(f'{dashboard["title"]}: {len(dashboard["panels"])} panels.')

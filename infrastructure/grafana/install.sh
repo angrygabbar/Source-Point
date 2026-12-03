@@ -108,16 +108,35 @@ for key in admin-password secret-key; do
 done
 cp -R infrastructure/grafana/provisioning/. "$release/provisioning/"
 /usr/bin/python3 infrastructure/grafana/dashboards.py "$release/dashboards"
-/usr/bin/python3 - "$root" "$release" "$grafana" "$metrics" "$stage" "$grafana_label" "$metrics_label" <<'PY'
+mobile_host=""
+if [[ "${SOURCEPOINT_ENABLE_GRAFANA_MOBILE:-0}" == 1 || -s "$root/state/mobile-origin" ]]; then
+  mobile_host=$(/usr/bin/python3 infrastructure/grafana/mobile_access.py)
+fi
+/usr/bin/python3 - "$root" "$release" "$grafana" "$metrics" "$stage" "$grafana_label" "$metrics_label" "$mobile_host" <<'PY'
 import plistlib
 import sys
 from pathlib import Path
 
 root, release, grafana, metrics, stage = map(Path, sys.argv[1:6])
-grafana_label, metrics_label = sys.argv[6:]
+grafana_label, metrics_label, mobile_host = sys.argv[6:]
 state, logs = root / "state", root / "logs"
-config = Path("infrastructure/grafana/grafana.ini").read_text().replace("@STATE@", str(state))
-(release / "grafana.ini").write_text(config)
+settings = Path("infrastructure/grafana/grafana.ini").read_text().replace("@STATE@", str(state))
+if mobile_host:
+    from configparser import ConfigParser
+
+    config = ConfigParser(interpolation=None)
+    config.read_string(settings)
+    config["server"]["domain"] = mobile_host
+    config["server"]["root_url"] = f"https://{mobile_host}/"
+    config["server"]["enforce_domain"] = "false"
+    config["security"]["cookie_secure"] = "true"
+    config["security"]["csrf_trusted_origins"] = f"{mobile_host} 127.0.0.1"
+    config["auth.anonymous"]["enabled"] = "false"
+    config["users"]["auto_assign_org_role"] = "Viewer"
+    with (release / "grafana.ini").open("w") as file:
+        config.write(file)
+else:
+    (release / "grafana.ini").write_text(settings)
 
 def agent(label, arguments, environment):
     settings = {
@@ -170,11 +189,19 @@ wait_for http://127.0.0.1:8428/health
 install -m 600 "$stage/$grafana_label.plist" "$launch/$grafana_label.plist"
 start_service "$grafana_label"
 wait_for http://127.0.0.1:3300/api/health
-for uid in sourcepoint-fleet sourcepoint-capacity sourcepoint-app; do
-  wait_for "http://127.0.0.1:3300/api/dashboards/uid/$uid"
-done
-changed=0
+verify=(/usr/bin/python3 infrastructure/grafana/verify.py)
+if [[ -n "$mobile_host" ]]; then
+  # A rollback to anonymous access must never run after publishing the endpoint.
+  changed=0
+  /usr/bin/python3 infrastructure/grafana/mobile_access.py --enable "$root/state"
+  verify+=(--viewer-password-file "$root/state/mobile-viewer-password")
+else
+  for uid in sourcepoint-fleet sourcepoint-capacity sourcepoint-app; do
+    wait_for "http://127.0.0.1:3300/api/dashboards/uid/$uid"
+  done
+  changed=0
+fi
 
 touch "$root/collect-metrics"
 bash infrastructure/newrelic/install.sh
-/usr/bin/python3 infrastructure/grafana/verify.py
+"${verify[@]}"

@@ -8,10 +8,12 @@ The **Deploy SourcePoint Grafana** workflow installs pinned Apple Silicon binari
 - **Mac mini capacity** shows Docker VM memory pressure, physical host memory, SSD space, swap activity, and container resource rankings.
 - **Application detail** filters the eight applications and shows per-route latency, a latency heatmap, Docker health, and restart counts.
 
-The Grafana and VictoriaMetrics listeners bind to the server's loopback interface. Access from a laptop uses the existing authenticated SSH connection. The dashboard session has the Grafana Viewer role, and the generated administrator password is stored in a mode-600 file under `~/.config/sourcepoint/grafana/state/` on the Mac mini.
+The Grafana and VictoriaMetrics listeners bind to the server's loopback interface. Access from a laptop can use the existing authenticated SSH connection. The generated administrator password is stored in a mode-600 file under `~/.config/sourcepoint/grafana/state/` on the Mac mini.
 
 ```sh
 ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:3300:127.0.0.1:3300 macmini
 ```
 
 Open [Grafana](http://127.0.0.1:3300/d/sourcepoint-fleet/fleet-overview) from the laptop while the SSH forward is active.
+
+Enable **private Tailscale HTTPS** in the GitHub Actions workflow to add mobile access. The Mac mini needs a Tailscale DNS name with HTTPS certificates enabled. With mobile access enabled, both URLs require a Grafana login. The `sourcepoint-mobile` Viewer password and the private HTTPS origin are stored in `mobile-viewer-password` and `mobile-origin` under the Grafana state directory. Mobile users must be authorized to reach the Mac mini on Tailscale.
