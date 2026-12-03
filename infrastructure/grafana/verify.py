@@ -23,7 +23,7 @@ def query(expression):
     return response["data"]["result"]
 
 
-for uid in ("sourcepoint-fleet", "sourcepoint-capacity", "sourcepoint-app"):
+for uid in ("sourcepoint-command", "sourcepoint-fleet", "sourcepoint-capacity", "sourcepoint-app"):
     dashboard = api(f"/api/dashboards/uid/{uid}", auth=auth)["dashboard"]
     if dashboard["uid"] != uid or not dashboard["panels"]:
         raise SystemExit(f"Grafana did not provision {uid}.")

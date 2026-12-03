@@ -10,6 +10,7 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+from tempfile import NamedTemporaryFile
 from time import monotonic, time
 from urllib.error import HTTPError, URLError
 from urllib.request import HTTPRedirectHandler, Request, build_opener
@@ -114,6 +115,7 @@ IGNORED_SERVICES = {"commerce-keycloak", "asset-migrate", "institute-migrate", "
 INSPECT = "{{json .Name}}|{{json .Config.Labels}}|{{json .State.Status}}|{{if .State.Health}}{{json .State.Health.Status}}{{else}}\"\"{{end}}|{{.RestartCount}}|{{.State.OOMKilled}}"
 SAFE_LABEL = re.compile(r"^[a-z0-9][a-z0-9_.-]{0,100}$", re.I)
 SIZE = {"B": 1, "KiB": 1 << 10, "MiB": 1 << 20, "GiB": GIB, "TiB": 1 << 40}
+IO_SIZE = {**SIZE, "kB": 1000, "KB": 1000, "MB": 1000 ** 2, "GB": 1000 ** 3, "TB": 1000 ** 4}
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -202,11 +204,25 @@ def container_stats(names):
     data = {}
     if not names:
         return data
-    for line in command("docker", "stats", "--no-stream", "--format", "{{.Name}}|{{.CPUPerc}}|{{.MemUsage}}", *names).splitlines():
-        name, cpu, memory = line.split("|")
-        match = re.fullmatch(r"([0-9.]+)([A-Za-z]+)", memory.split("/")[0].strip())
-        if match and match[2] in SIZE and cpu.endswith("%"):
-            data[name] = (float(cpu[:-1]), float(match[1]) * SIZE[match[2]] / (1 << 20))
+    fmt = "{{.Name}}|{{.CPUPerc}}|{{.MemUsage}}|{{.PIDs}}|{{.NetIO}}|{{.BlockIO}}"
+    for line in command("docker", "stats", "--no-stream", "--format", fmt, *names).splitlines():
+        name, cpu, memory, pids, network, block = line.split("|")
+        stats = {}
+        if cpu.endswith("%"):
+            stats["cpu_pct"] = round(float(cpu[:-1]), 2)
+        if pids.isdecimal():
+            stats["pids"] = int(pids)
+        pairs = (
+            (memory, ("memory_mib", "memory_limit_mib"), 1 << 20),
+            (network, ("network_rx_bytes_total", "network_tx_bytes_total"), 1),
+            (block, ("block_read_bytes_total", "block_write_bytes_total"), 1),
+        )
+        for raw, keys, divisor in pairs:
+            for key, quantity in zip(keys, raw.split("/")):
+                match = re.fullmatch(r"([0-9.]+)([A-Za-z]+)", quantity.strip())
+                if match and match[2] in IO_SIZE:
+                    stats[key] = round(float(match[1]) * IO_SIZE[match[2]] / divisor, 1)
+        data[name] = stats
     return data
 
 
@@ -220,10 +236,8 @@ def container_metrics(metrics, containers, stats):
         gauge(metrics, "container.health", healthy, **labels)
         gauge(metrics, "container.restarts", restarts, **labels)
         gauge(metrics, "container.oom", int(oom), **labels)
-        if name in stats:
-            cpu, memory = stats[name]
-            gauge(metrics, "container.cpu_pct", round(cpu, 2), **labels)
-            gauge(metrics, "container.memory_mib", round(memory, 1), **labels)
+        for key, value in stats.get(name, {}).items():
+            gauge(metrics, f"container.{key}", value, **labels)
     workers = sum(info[1:3] == ("worker", "running") for info in containers.values())
     gauge(metrics, "core.running_workers", workers)
 
@@ -234,13 +248,16 @@ def memory_metrics(metrics, containers, state_path):
             continue
         try:
             text = command("docker", "exec", name, "sh", "-c",
-                           "cat /proc/meminfo /proc/vmstat; getconf PAGESIZE 2>/dev/null || true")
+                           "cat /proc/meminfo /proc/vmstat; getconf PAGESIZE 2>/dev/null || true; "
+                           "awk '{print \"Uptime: \" $1}' /proc/uptime; "
+                           "awk '{print \"Load1: \" $1}' /proc/loadavg")
             values = dict((key, int(value)) for key, value in re.findall(
                 r"^(MemTotal|MemAvailable|SwapTotal|SwapFree|pswpout):?\s+(\d+)", text, re.M))
             total, available = values["MemTotal"], values["MemAvailable"]
             page = re.search(r"^(\d+)$", text, re.M)
             gauge(metrics, "vm.memory_used_pct", round(100 * (1 - available / total), 2))
             gauge(metrics, "vm.ram_available_gib", round(available / 1024 ** 2, 3))
+            gauge(metrics, "vm.ram_total_gib", round(total / 1024 ** 2, 3))
             gauge(metrics, "vm.swap_free_gib", round(values["SwapFree"] / 1024 ** 2, 3))
             gauge(metrics, "vm.swap_used_gib", round((values["SwapTotal"] - values["SwapFree"]) / 1024 ** 2, 3))
             if page and "pswpout" in values:
@@ -257,6 +274,10 @@ def memory_metrics(metrics, containers, state_path):
                 temp = state_path.with_suffix(".tmp")
                 temp.write_text(json.dumps({"bytes": written, "timestamp": now}))
                 temp.replace(state_path)
+            for label, key in (("Uptime", "uptime_seconds"), ("Load1", "load_1m")):
+                match = re.search(rf"^{label}:\s+([0-9.]+)", text, re.M)
+                if match:
+                    gauge(metrics, f"vm.{key}", float(match[1]))
             gauge(metrics, "vm.sample_available", 1)
             return
         except (OSError, subprocess.SubprocessError, KeyError, ZeroDivisionError):
@@ -264,21 +285,100 @@ def memory_metrics(metrics, containers, state_path):
     gauge(metrics, "vm.sample_available", 0)
 
 
+def host_command(*args):
+    try:
+        return command(*args)
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def host_rates(metrics, state_path, counters):
+    timestamp = time()
+    if not counters:
+        return
+    try:
+        old = json.loads(state_path.read_text())
+        elapsed = timestamp - old["timestamp"]
+        if elapsed < 30:
+            return
+        if elapsed <= 600:
+            for key, value in counters.items():
+                if key in old["counters"] and value >= old["counters"][key]:
+                    gauge(metrics, f"host.{key}_per_second", round((value - old["counters"][key]) / elapsed, 3))
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    with NamedTemporaryFile(mode="w", dir=state_path.parent, delete=False) as handle:
+        json.dump({"timestamp": timestamp, "counters": counters}, handle)
+        temporary = Path(handle.name)
+    temporary.replace(state_path)
+
+
+def host_metrics(state_dir):
+    metrics = []
+    disk = os.statvfs("/System/Volumes/Data")
+    gauge(metrics, "host.disk_free_gib", round(disk.f_bavail * disk.f_frsize / GIB, 2))
+    gauge(metrics, "host.disk_total_gib", round(disk.f_blocks * disk.f_frsize / GIB, 2))
+    gauge(metrics, "host.disk_used_pct", round(100 * (disk.f_blocks - disk.f_bfree) / disk.f_blocks, 2))
+    for interval, value in zip((1, 5, 15), os.getloadavg()):
+        gauge(metrics, f"host.load_{interval}m", round(value, 2))
+    pressure = re.search(r"memory free percentage:\s*(\d+)%", host_command("memory_pressure", "-Q"))
+    if pressure:
+        gauge(metrics, "host.macos_memory_free_pct", int(pressure[1]))
+
+    top = host_command("top", "-l", "2", "-s", "1", "-n", "0")
+    cpu = re.findall(r"CPU usage: ([0-9.]+)% user, ([0-9.]+)% sys, ([0-9.]+)% idle", top)
+    if cpu:
+        for mode, value in zip(("user", "system", "idle"), cpu[-1]):
+            gauge(metrics, f"host.cpu_{mode}_pct", float(value))
+    processes = re.findall(r"Processes: (\d+) total, (\d+) running", top)
+    if processes:
+        gauge(metrics, "host.processes", int(processes[-1][0]))
+        gauge(metrics, "host.processes_running", int(processes[-1][1]))
+
+    boot = re.search(r"\bsec\s*=\s*(\d+)", host_command("sysctl", "-n", "kern.boottime"))
+    if boot:
+        gauge(metrics, "host.uptime_seconds", int(time()) - int(boot[1]))
+    ram = host_command("sysctl", "-n", "hw.memsize")
+    if ram.isdecimal():
+        gauge(metrics, "host.ram_total_gib", round(int(ram) / GIB, 3))
+    swap = host_command("sysctl", "-n", "vm.swapusage")
+    for key, value, unit in re.findall(r"(total|used|free)\s*=\s*([0-9.]+)([KMG])", swap):
+        gauge(metrics, f"host.swap_{key}_gib", round(float(value) * SIZE[f"{unit}iB"] / GIB, 3))
+
+    vm_state = host_command("vm_stat")
+    page_size = re.search(r"page size of (\d+) bytes", vm_state)
+    page_counts = dict(re.findall(r'^"?([^"\n:]+)"?:\s+(\d+)\.', vm_state, re.M))
+    counters = {}
+    if page_size:
+        mib_per_page = int(page_size[1]) / (1 << 20)
+        for label, key in (("Pages active", "active"), ("Pages wired down", "wired"),
+                           ("Pages occupied by compressor", "compressed"), ("File-backed pages", "file_backed")):
+            if label in page_counts:
+                gauge(metrics, f"host.ram_{key}_gib", round(int(page_counts[label]) * mib_per_page / 1024, 3))
+        for label, key in (("Swapins", "swap_in_mib"), ("Swapouts", "swap_out_mib")):
+            if label in page_counts:
+                counters[key] = int(page_counts[label]) * mib_per_page
+    iostat = re.search(r"^\s*[0-9.]+\s+(\d+)\s+([0-9.]+)\s*$",
+                       host_command("iostat", "-Id", "-c", "1", "disk0"), re.M)
+    if iostat:
+        counters["ssd_transfers"] = int(iostat[1])
+        counters["ssd_io_mib"] = float(iostat[2])
+    thermal = host_command("pmset", "-g", "therm")
+    if "No thermal warning level has been recorded" in thermal:
+        gauge(metrics, "host.thermal_warning_reported", 0)
+    elif "Thermal" in thermal:
+        gauge(metrics, "host.thermal_warning_reported", 1)
+    host_rates(metrics, state_dir / "mac-counters.json", counters)
+    return metrics
+
+
 def collect(state_dir):
     metrics = []
     gauge(metrics, "collector.up", 1)
-    disk = os.statvfs("/System/Volumes/Data")
-    gauge(metrics, "host.disk_free_gib", round(disk.f_bavail * disk.f_frsize / GIB, 2))
-    gauge(metrics, "host.load_1m", round(os.getloadavg()[0], 2))
-    try:
-        pressure = re.search(r"memory free percentage:\s*(\d+)%", command("memory_pressure", "-Q"))
-        if pressure:
-            gauge(metrics, "host.macos_memory_free_pct", int(pressure[1]))
-    except (OSError, subprocess.SubprocessError):
-        pass
 
     with ThreadPoolExecutor(max_workers=6) as pool:
         private_checks = pool.submit(internal_probes)
+        physical_host = pool.submit(host_metrics, state_dir)
         checks = pool.map(probes, PROBES)
         try:
             containers = targets()
@@ -298,6 +398,7 @@ def collect(state_dir):
         for batch in checks:
             metrics.extend(batch)
         metrics.extend(private_checks.result())
+        metrics.extend(physical_host.result())
     return metrics
 
 

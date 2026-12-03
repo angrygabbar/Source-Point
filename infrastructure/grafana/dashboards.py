@@ -1,6 +1,7 @@
 """Generate Grafana's provisioned SourcePoint dashboards."""
 
 import argparse
+from itertools import count
 import json
 from pathlib import Path
 
@@ -23,6 +24,7 @@ AVAILABILITY = [(None, RED), (95, AMBER), (99.5, GREEN)]
 FAILURES = [(None, GREEN), (1, RED)]
 REDUCER = {"values": False, "calcs": ["lastNotNull"], "fields": ""}
 DASHBOARDS = {
+    "sourcepoint-command": ("SourcePoint · Operations command center", "operations-command-center"),
     "sourcepoint-fleet": ("SourcePoint · Fleet overview", "fleet-overview"),
     "sourcepoint-capacity": ("SourcePoint · Mac mini capacity", "mac-mini-capacity"),
     "sourcepoint-app": ("SourcePoint · Application detail", "application-detail"),
@@ -223,6 +225,96 @@ def application():
     ]
 
 
+def mac_health():
+    def host(name):
+        return "sourcepoint_ops_host_" + name
+
+    return [
+        gauge("Mac CPU busy", f"100 - {sample(host('cpu_idle_pct'))}", (0, 0, 6, 5), unit="percent",
+              bounds=(0, 100), thresholds=[(None, GREEN), (75, AMBER), (90, RED)]),
+        gauge("macOS memory headroom estimate", sample(host("macos_memory_free_pct")), (6, 0, 6, 5),
+              unit="percent", bounds=(0, 100), thresholds=[(None, RED), (10, AMBER), (25, GREEN)]),
+        gauge("Mac data volume used", sample(host("disk_used_pct")), (12, 0, 6, 5), unit="percent",
+              bounds=(0, 100), thresholds=[(None, GREEN), (80, AMBER), (92, RED)]),
+        stat("Mac uptime", sample(host("uptime_seconds")), (18, 0, 6, 5), unit="dtdurations"),
+        trend("CPU use", (0, 5, 12, 8),
+              [(host("cpu_user_pct"), "User"), (host("cpu_system_pct"), "System"),
+               (f"100 - {host('cpu_idle_pct')}", "Busy")], unit="percent", bounds=(0, 100)),
+        trend("Load averages and running processes", (12, 5, 12, 8),
+              [(host("load_1m"), "1 min"), (host("load_5m"), "5 min"), (host("load_15m"), "15 min"),
+               (host("processes_running"), "Running processes")], unit="short"),
+        trend("Physical memory composition", (0, 13, 12, 8),
+              [(host(f"ram_{key}_gib"), label) for key, label in (
+                  ("total", "Installed"), ("active", "Active"), ("wired", "Wired"),
+                  ("compressed", "Compressed"), ("file_backed", "File-backed"))],
+              unit="suffix: GiB", description="The file-backed estimate can overlap other memory categories."),
+        trend("macOS swap allocation", (12, 13, 12, 8),
+              [(host("swap_used_gib"), "Used"), (host("swap_free_gib"), "Available")], unit="suffix: GiB"),
+        trend("macOS paging activity", (0, 21, 12, 8),
+              [(host("swap_in_mib_per_second"), "Swap in"), (host("swap_out_mib_per_second"), "Swap out")],
+              unit="suffix: MiB/s", description="Rates are calculated between collector samples."),
+        trend("Internal SSD throughput", (12, 21, 12, 8),
+              [(host("ssd_io_mib_per_second"), "Read + write")], unit="suffix: MiB/s"),
+        stat("Mac data volume free", sample(host("disk_free_gib")), (0, 29, 8, 4), unit="suffix: GiB"),
+        stat("Running and sleeping processes", sample(host("processes")), (8, 29, 8, 4)),
+        stat("macOS thermal warning", sample(host("thermal_warning_reported")), (16, 29, 8, 4), thresholds=FAILURES,
+             description="0 means macOS reports no thermal warning. 1 means macOS reports a warning. This is not a temperature sensor."),
+    ]
+
+
+def io_trend(title, grid, pairs, selector):
+    return trend(title, grid, [
+        (f"sum(rate(sourcepoint_ops_container_{metric}_bytes_total{selector}[10m]))", label)
+        for metric, label in pairs
+    ], unit="Bps", colors=[(pairs[0][1], CYAN), (pairs[1][1], VIOLET)],
+        description="Rates use container counters over ten minutes and correct for counter resets.")
+
+
+def detailed_application():
+    return [
+        *application(),
+        stat("Unavailable checks", f"sum(1 - {sample(ALL_PROBES + APPLICATION)})",
+             (0, 41, 6, 4), thresholds=FAILURES),
+        stat("Tracked containers", f"count({sample('sourcepoint_ops_container_running' + APPLICATION)})",
+             (6, 41, 6, 4)),
+        stat("Container PIDs", f"sum({sample('sourcepoint_ops_container_pids' + APPLICATION)})",
+             (12, 41, 6, 4)),
+        stat("Total container memory", f"sum({sample(CONTAINER_RAM + APPLICATION)})",
+             (18, 41, 6, 4), unit="mbytes"),
+        io_trend("Network traffic", (0, 45, 12, 8),
+                 [("network_rx", "Received"), ("network_tx", "Sent")], APPLICATION),
+        io_trend("Storage traffic", (12, 45, 12, 8),
+                 [("block_read", "Read"), ("block_write", "Written")], APPLICATION),
+    ]
+
+
+def collapsed_section(title, row, widgets):
+    for widget in widgets:
+        widget["gridPos"]["y"] += row + 1
+    return {"title": title, "type": "row", "collapsed": True, "panels": widgets,
+            "gridPos": {"x": 0, "y": row, "w": 24, "h": 1}}
+
+
+def command_center():
+    vm_panels = capacity()[:9] + [
+        stat("Docker VM uptime", sample("sourcepoint_ops_vm_uptime_seconds"), (8, 25, 8, 8), unit="dtdurations"),
+        trend("Docker VM load", (16, 25, 8, 8),
+              [("sourcepoint_ops_vm_load_1m", "1-minute load")], unit="short"),
+        io_trend("Container network traffic", (0, 33, 12, 8),
+                 [("network_rx", "Received"), ("network_tx", "Sent")], ""),
+        io_trend("Container storage traffic", (12, 33, 12, 8),
+                 [("block_read", "Read"), ("block_write", "Written")], ""),
+    ]
+    view = dashboard("sourcepoint-command", [
+        *fleet(),
+        collapsed_section("Physical Mac health", 29, mac_health()),
+        collapsed_section("Docker VM and containers", 30, vm_panels),
+        collapsed_section("Application drill-down · select an app above", 31, detailed_application()),
+    ])
+    view["templating"] = application_filter()
+    return view
+
+
 def dashboard(uid, panels):
     title, _ = DASHBOARDS[uid]
     links = [{"title": label, "type": "link", "url": f"/d/{other}/{slug}", "includeVars": False,
@@ -230,28 +322,38 @@ def dashboard(uid, panels):
              for other, (label, slug) in DASHBOARDS.items() if other != uid]
     links.append({"title": "New Relic APM", "type": "link", "url": "https://one.newrelic.com/nr1-core",
                   "targetBlank": True})
+    identifiers = count(1)
+    for item in panels:
+        item["id"] = next(identifiers)
+        for nested in item.get("panels", []):
+            nested["id"] = next(identifiers)
     return {
         "uid": uid, "title": title, "editable": False, "schemaVersion": 41, "version": 1,
         "tags": ["sourcepoint", "production"], "refresh": "2m", "timezone": "browser",
         "time": {"from": "now-1h", "to": "now"},
         "timepicker": {"refresh_intervals": ["2m", "5m", "15m", "1h"]},
-        "panels": [{"id": index, **data} for index, data in enumerate(panels, start=1)],
+        "panels": panels,
         "links": links,
     }
 
 
-def definitions():
-    fleet_view = dashboard("sourcepoint-fleet", fleet())
-    capacity_view = dashboard("sourcepoint-capacity", capacity())
-    app_view = dashboard("sourcepoint-app", application())
+def application_filter():
     label_query = f"label_values({ALL_PROBES}, application)"
-    app_view["templating"] = {"list": [{
+    return {"list": [{
         "name": "application", "label": "Application", "type": "query", "datasource": DATASOURCE,
         "query": {"query": label_query, "refId": "Applications"}, "definition": label_query,
         "current": {"text": "SourcePoint Core", "value": "SourcePoint Core"},
         "refresh": 1, "sort": 1, "multi": False, "includeAll": False,
     }]}
-    return {"fleet": fleet_view, "capacity": capacity_view, "application": app_view}
+
+
+def definitions():
+    app_view = dashboard("sourcepoint-app", application())
+    app_view["templating"] = application_filter()
+    return {
+        "command": command_center(), "fleet": dashboard("sourcepoint-fleet", fleet()),
+        "capacity": dashboard("sourcepoint-capacity", capacity()), "application": app_view,
+    }
 
 
 if __name__ == "__main__":

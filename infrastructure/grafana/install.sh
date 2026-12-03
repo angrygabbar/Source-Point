@@ -196,7 +196,7 @@ if [[ -n "$mobile_host" ]]; then
   /usr/bin/python3 infrastructure/grafana/mobile_access.py --enable "$root/state"
   verify+=(--viewer-password-file "$root/state/mobile-viewer-password")
 else
-  for uid in sourcepoint-fleet sourcepoint-capacity sourcepoint-app; do
+  for uid in sourcepoint-command sourcepoint-fleet sourcepoint-capacity sourcepoint-app; do
     wait_for "http://127.0.0.1:3300/api/dashboards/uid/$uid"
   done
   changed=0
