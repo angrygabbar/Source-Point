@@ -101,13 +101,21 @@ def ranking(title, grid, expr, legend, unit, color):
 
 def timeline(title, grid, expr, legend, labels, description=None):
     data = panel(title, "state-timeline", grid, [(expr, legend)], description=description)
-    data["fieldConfig"]["defaults"].update(color={"mode": "thresholds"}, mappings=[{
-        "type": "value",
-        "options": {str(value): {"text": text, "color": color, "index": index}
-                    for index, (value, text, color) in enumerate(labels)},
-    }], custom={"fillOpacity": 88, "lineWidth": 0, "spanNulls": False})
+    data["fieldConfig"]["defaults"].update(
+        color={"mode": "thresholds"},
+        thresholds={"mode": "absolute", "steps": [
+            {"value": value if index else None, "color": color}
+            for index, (value, _, color) in enumerate(labels)
+        ]},
+        mappings=[{
+            "type": "value",
+            "options": {str(value): {"text": text, "color": color, "index": index}
+                        for index, (value, text, color) in enumerate(labels)},
+        }],
+        custom={"fillOpacity": 88, "lineWidth": 0, "spanNulls": False},
+    )
     data["options"] = {"mergeValues": True, "showValue": "never", "rowHeight": 0.72,
-                       "legend": {"displayMode": "list", "placement": "bottom", "showLegend": True},
+                       "legend": {"displayMode": "list", "placement": "bottom", "showLegend": False},
                        "tooltip": {"mode": "single"}}
     return data
 
