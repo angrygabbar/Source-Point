@@ -1,0 +1,16 @@
+{
+  "origin": "https://gauravs-mac-mini.tail142919.ts.net:8443",
+  "github": {
+    "client_id": "REPLACE_WITH_GITHUB_APP_CLIENT_ID",
+    "client_secret": "REPLACE_WITH_GITHUB_APP_CLIENT_SECRET",
+    "installation_id": 0,
+    "private_key_file": "~/.config/sourcepoint/operations/github-app.pem",
+    "bot_login": "sourcepoint-operations[bot]"
+  },
+  "enabled_targets": [
+    "stock"
+  ],
+  "admin_github_ids": [
+    "123456789"
+  ]
+}

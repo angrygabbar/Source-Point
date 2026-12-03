@@ -112,8 +112,9 @@ EXPECTED = {
     "sourcepoint-asset-management-asset-db-1": ("assets", "asset-db"),
 }
 IGNORED_SERVICES = {"commerce-keycloak", "asset-migrate", "institute-migrate", "migrate"}
-INSPECT = "{{json .Name}}|{{json .Config.Labels}}|{{json .State.Status}}|{{if .State.Health}}{{json .State.Health.Status}}{{else}}\"\"{{end}}|{{.RestartCount}}|{{.State.OOMKilled}}"
+INSPECT = "{{json .Name}}|{{json .Config.Labels}}|{{json .State.Status}}|{{if .State.Health}}{{json .State.Health.Status}}{{else}}\"\"{{end}}|{{.RestartCount}}|{{.State.OOMKilled}}|{{json .Config.Image}}"
 SAFE_LABEL = re.compile(r"^[a-z0-9][a-z0-9_.-]{0,100}$", re.I)
+SAFE_IMAGE = re.compile(r"^[a-z0-9][a-z0-9./:@_-]{0,239}$", re.I)
 SIZE = {"B": 1, "KiB": 1 << 10, "MiB": 1 << 20, "GiB": GIB, "TiB": 1 << 40}
 IO_SIZE = {**SIZE, "kB": 1000, "KB": 1000, "MB": 1000 ** 2, "GB": 1000 ** 3, "TB": 1000 ** 4}
 
@@ -178,7 +179,7 @@ def targets():
         return {}
     result = {}
     for line in command("docker", "inspect", "--format", INSPECT, *ids).splitlines():
-        name, labels, state, health, restarts, oom = (json.loads(part) for part in line.split("|"))
+        name, labels, state, health, restarts, oom, image = (json.loads(part) for part in line.split("|"))
         name = name.lstrip("/")
         if not SAFE_LABEL.fullmatch(name):
             continue
@@ -196,7 +197,7 @@ def targets():
                 service = service.removeprefix("commerce-")
         else:
             continue
-        result[name] = (app, service, state, health, restarts, oom)
+        result[name] = (app, service, state, health, restarts, oom, image)
     return result
 
 
@@ -228,14 +229,16 @@ def container_stats(names):
 
 def container_metrics(metrics, containers, stats):
     for name, (app, component) in EXPECTED.items():
-        containers.setdefault(name, (app, component, "missing", "", 0, False))
-    for name, (app, component, running, health, restarts, oom) in containers.items():
+        containers.setdefault(name, (app, component, "missing", "", 0, False, ""))
+    for name, (app, component, running, health, restarts, oom, image) in containers.items():
         labels = {"application": APPLICATIONS[app], "container": name, "component": component}
         healthy = -1 if running == "running" and not health else int(running == "running" and health == "healthy")
         gauge(metrics, "container.running", int(running == "running"), **labels)
         gauge(metrics, "container.health", healthy, **labels)
         gauge(metrics, "container.restarts", restarts, **labels)
         gauge(metrics, "container.oom", int(oom), **labels)
+        if image and SAFE_IMAGE.fullmatch(image):
+            gauge(metrics, "container.image_info", 1, image=image, **labels)
         for key, value in stats.get(name, {}).items():
             gauge(metrics, f"container.{key}", value, **labels)
     workers = sum(info[1:3] == ("worker", "running") for info in containers.values())
@@ -468,7 +471,7 @@ def main():
             if args.validate:
                 raise SystemExit(1) from None
     if args.license_file:
-        publish(metrics, args.license_file)
+        publish([metric for metric in metrics if metric["name"] != PREFIX + "container.image_info"], args.license_file)
     if args.validate:
         print(f"Checked {len(metrics)} metrics for {len(APPLICATIONS)} applications and the server.")
         statuses = [(m["attributes"]["application"], m["attributes"]["probe"], m["value"])

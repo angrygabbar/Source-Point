@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="dark">
+  <title>SourcePoint Operations</title>
+  <link rel="stylesheet" href="/app.css">
+  <script src="/trends.js" defer></script>
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <header class="masthead">
+    <div class="brand"><span class="monogram" aria-hidden="true">SP</span><span>SourcePoint <small>Operations</small></span></div>
+    <div class="account"><span id="identity"></span><button id="logout" class="quiet" hidden>Sign out</button></div>
+  </header>
+  <main class="shell">
+    <section class="hero" aria-labelledby="site-title">
+      <div><p class="host-label" id="environment">Mac mini · Production</p><h1 id="site-title">Server operations</h1><p id="freshness"></p></div>
+      <div class="integrations"><a id="grafana" target="_blank" rel="noopener">Grafana ↗</a><a id="new-relic" target="_blank" rel="noopener">New Relic ↗</a></div>
+    </section>
+    <p id="connection-error" class="notice" role="alert" hidden></p>
+    <nav class="views" aria-label="Operations views">
+      <a href="#overview" aria-current="page">Overview</a><a href="#applications">Applications</a><a href="#infrastructure">Infrastructure</a><a href="#activity">Activity</a>
+    </nav>
+    <section id="overview" aria-label="Server overview">
+      <div class="host-grid" id="host-metrics" aria-label="Fleet and host metrics"></div>
+      <div class="overview-grid">
+        <article class="panel trend-panel" aria-labelledby="trend-title">
+          <div class="panel-head">
+            <div><h2 id="trend-title">Capacity trends</h2><p id="trend-heading" class="subtext"></p></div>
+            <label><span class="visually-hidden">Chart period</span><select id="trend-period">
+              <option value="1h">Last hour</option><option value="6h">Last 6 hours</option><option value="24h">Last 24 hours</option>
+            </select></label>
+          </div>
+          <div class="trend-tabs" aria-label="Capacity signal">
+            <button type="button" data-series="docker" aria-pressed="true">Docker memory</button>
+            <button type="button" data-series="mac" aria-pressed="false">Mac CPU</button>
+          </div>
+          <canvas id="capacity-chart" tabindex="0" aria-label="Capacity trend. Use the left and right arrow keys to inspect samples."></canvas>
+          <p id="chart-detail" class="subtext" aria-live="polite"></p>
+        </article>
+        <article class="panel attention-panel" aria-labelledby="attention-title">
+          <div class="panel-head"><h2 id="attention-title">Needs attention</h2><span id="attention-count" class="count"></span></div>
+          <div id="attention-list"></div>
+        </article>
+      </div>
+      <section class="fleet-panel" aria-labelledby="overview-fleet-title">
+        <div class="section-head"><div><h2 id="overview-fleet-title">Fleet readiness</h2><p>Public and internal checks by application</p></div>
+          <a href="#applications">All applications</a></div>
+        <div id="fleet-readiness"></div>
+      </section>
+    </section>
+    <section id="applications" aria-labelledby="app-title" hidden>
+      <div class="section-head">
+        <div><h2 id="app-title">Applications</h2><p id="fleet-summary">Loading the fleet…</p></div>
+        <label class="filter"><span class="visually-hidden">Filter applications</span><input id="filter" type="search" placeholder="Filter applications"></label>
+      </div>
+      <p class="compact-app-hint subtext">Select an app for deployment details and controls</p>
+      <div class="table-wrap" id="applications-list"></div>
+    </section>
+    <section id="infrastructure" aria-labelledby="infra-title" hidden>
+      <div class="section-head"><div><h2 id="infra-title">Infrastructure</h2><p>Physical host, container runtime and native services</p></div></div>
+      <div class="infra-grid" id="infrastructure-list"></div>
+    </section>
+    <section id="activity" aria-labelledby="activity-title" hidden>
+      <div class="section-head"><div><h2 id="activity-title">Operations activity</h2><p>Requests, GitHub Actions runs and verification results</p></div></div>
+      <div id="activity-list"></div>
+    </section>
+  </main>
+  <dialog id="details-dialog" aria-labelledby="details-title">
+    <div class="dialog-top"><h2 id="details-title"></h2><button class="quiet" id="close-details" aria-label="Close details">Close</button></div>
+    <div id="app-details"></div>
+  </dialog>
+  <dialog id="action-dialog" aria-labelledby="action-title">
+    <form id="operation-form">
+      <div class="dialog-top"><h2 id="action-title"></h2><button type="button" id="cancel-action" class="quiet">Close</button></div>
+      <p id="action-impact"></p>
+      <label for="reason">Reason for this operation</label>
+      <textarea id="reason" minlength="5" maxlength="240" rows="3" required></textarea>
+      <p id="action-error" class="error" role="alert" hidden></p>
+      <div class="actions dialog-actions">
+        <button type="button" id="dismiss-action">Cancel</button>
+        <button type="submit" id="submit-action" class="primary"></button>
+      </div>
+    </form>
+  </dialog>
+  <div id="toast" class="toast" role="status" hidden></div>
+</body>
+</html>
