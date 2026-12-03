@@ -12,18 +12,21 @@ mkdir -p "$dir/state" "$HOME/Library/LaunchAgents"
 stage=$(mktemp -d "$dir/.release.XXXXXX")
 trap 'rm -f "$stage/collect.py" "$stage/agent.plist"; rmdir "$stage"' EXIT
 install -m 600 infrastructure/newrelic/collect.py "$stage/collect.py"
-/usr/bin/python3 "$stage/collect.py" --state-dir "$dir/state" --license-file "$key" --validate
-/usr/bin/python3 - "$dir" "$key" "$label" "$stage/agent.plist" <<'PY'
+args=(--state-dir "$dir/state" --license-file "$key")
+if [[ -f "$HOME/.config/sourcepoint/grafana/collect-metrics" ]]; then
+  args+=(--victoria-metrics)
+fi
+/usr/bin/python3 "$stage/collect.py" --validate "${args[@]}"
+/usr/bin/python3 - "$dir" "$label" "$stage/agent.plist" "${args[@]}" <<'PY'
 from pathlib import Path
 import plistlib
 import sys
 
-directory, key, label, target = sys.argv[1:]
+directory, label, target, *args = sys.argv[1:]
 directory = Path(directory)
 config = {
     "Label": label,
-    "ProgramArguments": ["/usr/bin/python3", str(directory / "collect.py"),
-                         "--state-dir", str(directory / "state"), "--license-file", key],
+    "ProgramArguments": ["/usr/bin/python3", str(directory / "collect.py"), *args],
     "StartInterval": 120,
     "RunAtLoad": True,
     "EnvironmentVariables": {"PATH": "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin",

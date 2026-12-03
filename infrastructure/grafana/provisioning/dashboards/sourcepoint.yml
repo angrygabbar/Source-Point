@@ -1,0 +1,13 @@
+apiVersion: 1
+
+providers:
+  - name: SourcePoint
+    orgId: 1
+    folder: SourcePoint
+    folderUid: sourcepoint-operations
+    type: file
+    allowUiUpdates: false
+    disableDeletion: true
+    updateIntervalSeconds: 60
+    options:
+      path: $SOURCEPOINT_GRAFANA_DASHBOARDS

@@ -1,13 +1,15 @@
-"""Sample SourcePoint operational metrics from the Mac mini and send them to New Relic."""
+"""Sample SourcePoint operational metrics on the Mac mini."""
 
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 import gzip
 import json
+import math
 import os
 from pathlib import Path
 import re
 import subprocess
+import sys
 from time import monotonic, time
 from urllib.error import HTTPError, URLError
 from urllib.request import HTTPRedirectHandler, Request, build_opener
@@ -16,6 +18,7 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 HOST = "sourcepoint-mac-mini"
 SOURCE = "https://sourcepoint.in"
 PREFIX = "sourcepoint.ops."
+VICTORIA_METRICS_IMPORT = "http://127.0.0.1:8428/api/v1/import/prometheus"
 GIB = 1024 ** 3
 APPLICATIONS = {
     "core": "SourcePoint Core",
@@ -322,10 +325,32 @@ def publish(metrics, license_file):
         raise SystemExit("Could not reach the New Relic Metric API.") from None
 
 
+def publish_prometheus(metrics):
+    timestamp = int(time() * 1000)
+    lines = []
+    for metric in metrics:
+        if not math.isfinite(metric["value"]):
+            continue
+        name = metric["name"].replace(".", "_")
+        labels = ",".join(
+            f"{key}={json.dumps(value, ensure_ascii=False)}"
+            for key, value in sorted(metric["attributes"].items())
+        )
+        lines.append(f'{name}{{{labels}}} {metric["value"]} {timestamp}')
+    body = ("\n".join(lines) + "\n").encode()
+    request = Request(VICTORIA_METRICS_IMPORT, data=body, headers={
+        "Content-Type": "text/plain; version=0.0.4; charset=utf-8",
+    })
+    with build_opener(NoRedirect()).open(request, timeout=4) as response:
+        if response.status != 204:
+            raise OSError(f"VictoriaMetrics returned HTTP {response.status}.")
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--state-dir", type=Path, required=True)
     parser.add_argument("--license-file", type=Path)
+    parser.add_argument("--victoria-metrics", action="store_true")
     parser.add_argument("--validate", action="store_true")
     args = parser.parse_args()
     args.state_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -334,6 +359,13 @@ def main():
         for name in ("docker.snapshot_available", "docker.resources_available", "vm.sample_available"):
             if not any(m["name"] == PREFIX + name and m["value"] == 1 for m in metrics):
                 raise SystemExit(f"Required telemetry missing: {name}")
+    if args.victoria_metrics:
+        try:
+            publish_prometheus(metrics)
+        except OSError as error:
+            print(f"VictoriaMetrics import failed: {error}", file=sys.stderr)
+            if args.validate:
+                raise SystemExit(1) from None
     if args.license_file:
         publish(metrics, args.license_file)
     if args.validate:
@@ -344,6 +376,8 @@ def main():
             print(f"{app} | {probe} | HTTP {status}")
         if args.license_file:
             print("New Relic accepted the metrics with HTTP 202.")
+        if args.victoria_metrics:
+            print("VictoriaMetrics accepted the metrics with HTTP 204.")
 
 
 if __name__ == "__main__":
