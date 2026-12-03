@@ -12,10 +12,11 @@ import subprocess
 from tempfile import NamedTemporaryFile
 from time import monotonic, sleep, time
 from urllib.error import URLError
-from urllib.request import Request, urlopen
+from urllib.request import Request, build_opener
 
 from access import admin_ids, settings
 from catalog import ACTIONS, APPLICATIONS, OWNER, PLATFORM, VERIFY
+from github import NoRedirect
 from store import Store
 
 
@@ -86,9 +87,11 @@ def always_restart_ids(ids):
 
 
 def reachable(url):
+    headers = {"User-Agent": "SourcePointHealth/1.0"}
+    if url == APPLICATIONS["core"].probe:
+        headers["X-Forwarded-Proto"] = "https"
     try:
-        request = Request(url, headers={"X-Forwarded-Proto": "https"})
-        with urlopen(request, timeout=4) as response:
+        with build_opener(NoRedirect()).open(Request(url, headers=headers), timeout=4) as response:
             return response.status == 200
     except (URLError, TimeoutError):
         return False

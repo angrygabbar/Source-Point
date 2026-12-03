@@ -34,7 +34,7 @@ APPLICATIONS = {
     ),
     "finance": Application(
         "SourcePoint Finance", "SourcePoint_Finance", "finance-deploy", "sourcepoint-finance-deployment",
-        "sourcepoint-finance", (("finance",),), "https://finance.sourcepoint.in/health",
+        "sourcepoint-finance", (("finance",),), "http://127.0.0.1:5081/health",
     ),
     "commerce": Application(
         "SourcePoint Ecommerce", "SourcePoint_Ecommerce", "sourcepoint-ecommerce-deploy",
