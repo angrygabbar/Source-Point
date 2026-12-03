@@ -38,7 +38,9 @@ trap cleanup EXIT
 mkdir "$stage/wheels"
 cp docker-entrypoint.sh "$stage/"
 grep '^newrelic==' requirements.txt > "$stage/agent-requirements.txt"
-docker run --rm --entrypoint python --user "$(id -u):$(id -g)" +  --env HOME=/tmp --mount "type=bind,source=$stage,target=/stage" "$old_image" +  -m pip download --only-binary=:all: --dest /stage/wheels -r /stage/agent-requirements.txt
+download=(docker run --rm --entrypoint python --user "$(id -u):$(id -g)"
+  --env HOME=/tmp --mount "type=bind,source=$stage,target=/stage" "$old_image")
+"${download[@]}" -m pip download --only-binary=:all: --dest /stage/wheels -r /stage/agent-requirements.txt
 cat > "$stage/Dockerfile" <<'DOCKERFILE'
 ARG BASE_IMAGE
 FROM ${BASE_IMAGE}
@@ -46,7 +48,7 @@ COPY --chmod=755 docker-entrypoint.sh /app/docker-entrypoint.sh
 COPY agent-requirements.txt /tmp/agent-requirements.txt
 RUN --mount=type=bind,source=wheels,target=/wheels \
     python -m pip install --no-index --find-links=/wheels -r /tmp/agent-requirements.txt \
-    && newrelic-admin help >/dev/null
+    && python -c 'import newrelic.agent'
 DOCKERFILE
 docker build --pull=false --build-arg "BASE_IMAGE=$old_image" -t "$image" "$stage"
 
