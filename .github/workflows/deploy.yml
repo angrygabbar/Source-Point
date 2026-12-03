@@ -99,6 +99,7 @@ jobs:
         run: |
           set -euo pipefail
           cd /Users/gaurav/Developer/Source-Point
+          export NEW_RELIC_APM_ENV_FILE="$HOME/.config/newrelic/apm.env"
           docker compose up -d --no-build web worker scheduler
 
           echo "Waiting for web container health..."

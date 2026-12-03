@@ -7,7 +7,13 @@ services:
       - "127.0.0.1:5000:5000"
     env_file:
       - .env
+      - path: ${NEW_RELIC_APM_ENV_FILE:-.env.newrelic}
+        required: false
     environment:
+      NEW_RELIC_APP_NAME: SourcePoint-Web
+      NEW_RELIC_LOG: stdout
+      NEW_RELIC_LOG_LEVEL: warning
+      NEW_RELIC_APPLICATION_LOGGING_FORWARDING_ENABLED: "false"
       - DATABASE_URL=${DATABASE_URL:-postgresql://dev_user:dev_password@db:5432/sourcepoint_dev_db}
       - RUN_SCHEMA_ENSURE=1
       - WEALTH_MANAGER_API_URL=http://wealth-manager-api:8080/api
